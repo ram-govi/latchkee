@@ -1,7 +1,7 @@
 import CArgon2
 
 /// Argon2 variants used by KDBX 4 (Argon2i is not used by KeePass).
-enum Argon2Variant: Sendable {
+public enum Argon2Variant: Sendable {
     case d
     case id
 
@@ -14,7 +14,7 @@ enum Argon2Variant: Sendable {
 }
 
 /// Argon2 algorithm versions a KDBX 4 VariantDictionary may specify.
-enum Argon2Version: UInt32, Sendable {
+public enum Argon2Version: UInt32, Sendable {
     case v10 = 0x10
     case v13 = 0x13
 }
