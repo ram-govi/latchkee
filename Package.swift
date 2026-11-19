@@ -30,6 +30,10 @@ let package = Package(
             dependencies: ["LatchkeeCore"],
             resources: [.copy("Fixtures")]
         ),
+        .testTarget(
+            name: "LatchkeeModelTests",
+            dependencies: ["LatchkeeModel", "LatchkeeCore"]
+        ),
     ],
     swiftLanguageModes: [.v6]
 )
