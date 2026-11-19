@@ -63,9 +63,14 @@ final class VaultModel {
     let pasteboard = PasteboardService()
     private let bookmarks = BookmarkManager()
     private let keychain = KeychainManager()
+    private let persistence = PersistenceService()
     private let log = Logger(subsystem: "io.github.ram-govi.latchkee", category: "unlock")
     /// Holds security-scoped access to the open database for as long as it's open.
     private var scopedDatabase: ScopedDatabaseURL?
+    /// Kept while unlocked so Save can re-encrypt with the same key (Decision 9).
+    private var key: CompositeKey?
+    /// The file as loaded or last saved; Save refuses if it changed (CUJ 5).
+    private(set) var fingerprint: FileFingerprint?
     @ObservationIgnored
     private lazy var autoLock = AutoLockService { [weak self] in self?.lock() }
     private var index: SearchIndex?
@@ -95,8 +100,9 @@ final class VaultModel {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         lock()
         errorMessage = nil
+        let folderURL = url.isOnLocalVolume ? nil : Self.chooseFolderGrant(for: url)
         do {
-            let record = try bookmarks.remember(fileURL: url)
+            let record = try bookmarks.remember(fileURL: url, folderURL: folderURL)
             bookmarks.lastDatabaseID = record.id
             open(record.id)
         } catch {
@@ -107,6 +113,23 @@ final class VaultModel {
             databaseURL = url
             state = .locked
         }
+    }
+
+    /// Network volumes (Decision 8): saving writes a temporary file next to the
+    /// database, so the app needs its folder. Returns nil if the user declines;
+    /// the database then opens but can't be saved in place.
+    private static func chooseFolderGrant(for fileURL: URL) -> URL? {
+        let folder = fileURL.deletingLastPathComponent()
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = folder
+        panel.prompt = "Grant Access"
+        panel.message = "“\(fileURL.lastPathComponent)” is on a network volume. To save changes safely, Latchkee needs access to the folder “\(folder.lastPathComponent)” that holds it."
+        guard panel.runModal() == .OK, let chosen = panel.url,
+              chosen.standardizedFileURL.path == folder.standardizedFileURL.path else { return nil }
+        return chosen
     }
 
     /// Reopens the database used last, ready to unlock (Phase 2, design item 35).
@@ -197,6 +220,8 @@ final class VaultModel {
                 let document = try await KDBX4Reader.open(data: data, key: key)
                 try Task.checkCancellation()
                 if enrollTouchID { saveTouchIDKey(key) }
+                self.key = key
+                fingerprint = FileFingerprint(data: data, url: databaseURL)
                 await install(Vault(document: document))
             } catch let error as KeychainError {
                 let fallback = BiometricService.fallback(for: error)
@@ -244,14 +269,18 @@ final class VaultModel {
         unlockTask?.cancel()
     }
 
-    private func install(_ vault: Vault) async {
+    /// - Parameter keepingSelection: after a save, keep the user's place.
+    private func install(_ vault: Vault, keepingSelection: Bool = false) async {
         let index = SearchIndex(vault: vault)
+        await self.index?.clear()
         self.index = index
         groups = GroupItem.tree(from: vault)
         entryIDsByGroup = GroupItem.entryIDsByGroup(vault)
-        selectedGroupID = nil
-        selectedEntryID = nil
-        searchText = ""
+        if !keepingSelection {
+            selectedGroupID = nil
+            selectedEntryID = nil
+            searchText = ""
+        }
         state = .unlocked(vault)
         autoLock.start()
         refreshResults()
@@ -267,6 +296,8 @@ final class VaultModel {
         searchTask?.cancel()
         if let index { Task { await index.clear() } }
         index = nil
+        key = nil
+        fingerprint = nil
         groups = []
         results = []
         entryIDsByGroup = [:]
@@ -276,6 +307,31 @@ final class VaultModel {
         searchScope = .allEntries
         if case .unavailable = state { return }
         if databaseURL != nil { state = .locked }
+    }
+
+    // MARK: Saving
+
+    /// Writes `document` to the open database (Write Safety steps 2–9) and makes
+    /// it the current vault. Throws `SaveError`; `.changedOnDisk` means another
+    /// app or computer wrote the file since it was loaded.
+    func save(_ document: KDBX4Document) async throws {
+        guard isUnlocked, let key, let fingerprint, let databaseURL else { return }
+        let data = try await KDBX4Writer.serialize(document, key: key)
+        let backupKey = databaseID?.uuidString ?? databaseURL.lastPathComponent
+        let persistence = persistence
+        let saved = try await Task.detached {
+            try persistence.save(data, to: databaseURL, expected: fingerprint, backupKey: backupKey)
+        }.value
+        self.fingerprint = saved
+        if let scopedDatabase {
+            // The swap made a new file; a bookmark to the old one would go stale (step 8).
+            do {
+                try bookmarks.refresh(scopedDatabase)
+            } catch {
+                log.error("Refreshing the bookmark after saving failed: \(String(describing: error), privacy: .public)")
+            }
+        }
+        await install(Vault(document: document), keepingSelection: true)
     }
 
     // MARK: Copying
