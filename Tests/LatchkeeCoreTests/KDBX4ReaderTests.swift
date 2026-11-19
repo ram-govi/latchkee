@@ -167,4 +167,11 @@ struct KDBX4ReaderTests {
         task.cancel()
         await #expect(throws: KDBXError.cancelled) { try await task.value }
     }
+
+    @Test func keyRestoredFromSavedHashOpensTheFixture() async throws {
+        let hash = try CompositeKey(password: "test").compositeHash()
+        let document = try await KDBX4Reader.open(data: Self.fixture("kxc-argon2d-aes.kdbx"),
+                                                  key: CompositeKey(compositeHash: hash))
+        #expect(document.root.name == "KeePassFile")
+    }
 }

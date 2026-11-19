@@ -5,6 +5,7 @@ import LatchkeeModel
 import LatchkeeSearch
 import LatchkeeSecurity
 import Observation
+import OSLog
 import UniformTypeIdentifiers
 
 /// App state for Phase 1 (design item 39): choose a database, unlock it, browse
@@ -36,6 +37,8 @@ final class VaultModel {
 
     let pasteboard = PasteboardService()
     private let bookmarks = BookmarkManager()
+    private let keychain = KeychainManager()
+    private let log = Logger(subsystem: "io.github.ram-govi.latchkee", category: "unlock")
     /// Holds security-scoped access to the open database for as long as it's open.
     private var scopedDatabase: ScopedDatabaseURL?
     @ObservationIgnored
@@ -120,23 +123,69 @@ final class VaultModel {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
-    /// - Parameter password: nil means "no password" (keyfile-only database).
-    func unlock(password: String?, keyFileURL: URL?) {
-        guard case .locked = state, let databaseURL else { return }
+    // MARK: Touch ID
+
+    /// Touch ID can be turned on for this database (shown as a toggle when unlocking).
+    var canEnrollTouchID: Bool {
+        databaseID != nil && BiometricService.isAvailable
+    }
+
+    /// A Touch ID key is saved for this database.
+    var isTouchIDEnrolled: Bool {
+        databaseID.map(TouchIDEnrollment.isEnrolled) ?? false
+    }
+
+    /// Unlocks with the key saved behind Touch ID: one system prompt, then the
+    /// normal key derivation (design items 31, 32).
+    func unlockWithTouchID() {
+        guard case .locked = state, let databaseID, isTouchIDEnrolled else { return }
+        let name = databaseURL?.lastPathComponent ?? "the database"
+        let keychain = keychain
+        run(enrollTouchID: false, usingTouchID: true) {
+            let saved = try await keychain.load(for: databaseID, reason: "unlock \(name)")
+            return try CompositeKey(compositeHash: saved)
+        }
+    }
+
+    // MARK: Unlocking
+
+    /// - Parameters:
+    ///   - password: nil means "no password" (keyfile-only database).
+    ///   - enrollTouchID: save the key behind Touch ID once it has opened the database.
+    func unlock(password: String?, keyFileURL: URL?, enrollTouchID: Bool = false) {
+        guard case .locked = state else { return }
+        run(enrollTouchID: enrollTouchID, usingTouchID: false) {
+            let keyFile = try keyFileURL.map(Self.read)
+            return try CompositeKey(password: password, keyFile: keyFile)
+        }
+    }
+
+    private func run(enrollTouchID: Bool, usingTouchID: Bool,
+                     makeKey: @escaping @Sendable () async throws -> CompositeKey) {
+        guard let databaseURL else { return }
         errorMessage = nil
         state = .unlocking
         unlockTask = Task {
             do {
                 let data = try Self.read(databaseURL)
-                let keyFile = try keyFileURL.map(Self.read)
-                let key = try CompositeKey(password: password, keyFile: keyFile)
+                let key = try await makeKey()
                 let document = try await KDBX4Reader.open(data: data, key: key)
                 try Task.checkCancellation()
-                let vault = Vault(document: document)
-                await install(vault)
+                if enrollTouchID { saveTouchIDKey(key) }
+                await install(Vault(document: document))
+            } catch let error as KeychainError {
+                let fallback = BiometricService.fallback(for: error)
+                if fallback.forgetsKey { forgetTouchIDKey() }
+                errorMessage = fallback.message
+                state = .locked
             } catch let error as KDBXError where error == .cancelled {
                 state = .locked
             } catch is CancellationError {
+                state = .locked
+            } catch let error as KDBXError where usingTouchID && error == .wrongCredentials {
+                // The master password was changed elsewhere; the saved key is stale.
+                forgetTouchIDKey()
+                errorMessage = "The key saved for Touch ID no longer opens this database. Its password may have changed. Enter the master password to turn Touch ID on again."
                 state = .locked
             } catch let error as KDBXError {
                 errorMessage = error.userMessage
@@ -147,6 +196,23 @@ final class VaultModel {
             }
             unlockTask = nil
         }
+    }
+
+    private func saveTouchIDKey(_ key: CompositeKey) {
+        guard let databaseID else { return }
+        do {
+            try keychain.store(key.compositeHash(), for: databaseID)
+            TouchIDEnrollment.setEnrolled(true, for: databaseID)
+        } catch {
+            // Unlocking still succeeds; Touch ID just stays off.
+            log.error("Saving the Touch ID key failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    private func forgetTouchIDKey() {
+        guard let databaseID else { return }
+        keychain.remove(for: databaseID)
+        TouchIDEnrollment.setEnrolled(false, for: databaseID)
     }
 
     func cancelUnlock() {

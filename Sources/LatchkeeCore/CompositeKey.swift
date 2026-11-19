@@ -12,6 +12,9 @@ import Foundation
 public struct CompositeKey: Sendable {
     let passwordHash: SecureBytes?
     let keyFileKey: SecureBytes?
+    /// Set when the key was restored from the Keychain (Touch ID); the
+    /// components are then unknown and not needed.
+    let storedHash: SecureBytes?
 
     /// - Parameters:
     ///   - password: the master password, or nil for no password component.
@@ -32,11 +35,24 @@ public struct CompositeKey: Sendable {
         } else {
             keyFileKey = nil
         }
+        storedHash = nil
+    }
+
+    /// A key restored from a hash saved by `compositeHash()` (Touch ID quick
+    /// unlock, design item 31). The hash must be 32 bytes.
+    public init(compositeHash: SecureBytes) throws(KDBXError) {
+        guard compositeHash.count == 32 else {
+            throw .invalidKeyFile("the saved key has the wrong length")
+        }
+        passwordHash = nil
+        keyFileKey = nil
+        storedHash = compositeHash
     }
 
     /// SHA-256 of the components in KeePass order (password, then key file).
-    /// This is the input to the key derivation function.
-    func compositeHash() -> SecureBytes {
+    /// This is the input to the key derivation function, and what Touch ID saves.
+    public func compositeHash() -> SecureBytes {
+        if let storedHash { return storedHash.withUnsafeBytes { SecureBytes(copying: $0) } }
         var hasher = SHA256()
         passwordHash?.withUnsafeBytes { hasher.update(bufferPointer: $0) }
         keyFileKey?.withUnsafeBytes { hasher.update(bufferPointer: $0) }
