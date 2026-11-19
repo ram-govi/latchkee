@@ -14,6 +14,16 @@ struct RootView: View {
                 Button("Open Database…") { model.chooseDatabase() }
                     .keyboardShortcut(.defaultAction)
             }
+        case .unavailable(let path):
+            ContentUnavailableView {
+                Label("Database Unavailable", systemImage: "externaldrive.badge.exclamationmark")
+            } description: {
+                Text("“\((path as NSString).lastPathComponent)” can't be reached at \(path). If it's on a network volume, connect to the server and try again.")
+            } actions: {
+                Button("Try Again") { model.retryUnavailable() }
+                    .keyboardShortcut(.defaultAction)
+                Button("Open Another Database…") { model.chooseDatabase() }
+            }
         case .locked, .unlocking:
             UnlockView()
         case .unlocked:
