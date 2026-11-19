@@ -11,28 +11,42 @@ struct VaultSplitView: View {
             List(selection: $model.selectedGroupID) {
                 Label("All Entries", systemImage: "tray.full").tag(UUID?.none)
                 OutlineGroup(model.groups, children: \.children) { group in
-                    Label(group.name, systemImage: group.isRecycleBin ? "trash" : "folder")
+                    Label(group.name, systemImage: group.isRecycleBin
+                          ? "trash" : KeePassIcon.symbol(for: group.iconID, default: KeePassIcon.groupDefault))
                         .tag(Optional(group.id))
                 }
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 210)
         } content: {
             List(model.results, selection: $model.selectedEntryID) { entry in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.title.isEmpty ? "(untitled)" : entry.title)
-                    Text(entry.userName.isEmpty ? entry.url : entry.userName)
-                        .font(.caption)
+                HStack(spacing: 10) {
+                    Image(systemName: KeePassIcon.symbol(for: entry.iconID, default: KeePassIcon.entryDefault))
+                        .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .frame(width: 20)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.title.isEmpty ? "(untitled)" : entry.title)
+                        Text(entry.userName.isEmpty ? entry.url : entry.userName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
+                .padding(.vertical, 2)
                 .tag(entry.id)
             }
             .overlay {
                 if model.results.isEmpty {
-                    ContentUnavailableView.search(text: model.searchText)
+                    if model.searchText.isEmpty {
+                        ContentUnavailableView("No Entries", systemImage: "tray",
+                                               description: Text("This group has no entries."))
+                    } else {
+                        ContentUnavailableView.search(text: model.searchText)
+                    }
                 }
             }
-            .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search")
+            .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search titles, users, websites, notes")
             .navigationSplitViewColumnWidth(min: 220, ideal: 280)
         } detail: {
             if let id = model.selectedEntryID, let entry = model.vault?.entry(id: id) {
@@ -42,12 +56,17 @@ struct VaultSplitView: View {
                 ContentUnavailableView("No Entry Selected", systemImage: "key")
             }
         }
-        .navigationTitle(model.vault?.name.isEmpty == false ? model.vault!.name : "Latchkee")
+        .navigationTitle(vaultTitle)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { model.lock() } label: { Label("Lock", systemImage: "lock") }
                     .help("Lock (⌘L)")
             }
         }
+    }
+
+    private var vaultTitle: String {
+        guard let name = model.vault?.name, !name.isEmpty else { return "Latchkee" }
+        return name
     }
 }

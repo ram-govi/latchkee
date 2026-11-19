@@ -9,8 +9,34 @@ import SwiftUI
 struct EntryDetailView: View {
     let entry: Entry
 
+    private var header: some View {
+        HStack(spacing: 14) {
+            Image(systemName: KeePassIcon.symbol(for: entry.iconID, default: KeePassIcon.entryDefault))
+                .symbolRenderingMode(.hierarchical)
+                .font(.system(size: 24))
+                .foregroundStyle(.tint)
+                .frame(width: 48, height: 48)
+                .background(.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.title.isEmpty ? "(untitled)" : entry.title)
+                    .font(.title2.weight(.semibold))
+                    .textSelection(.enabled)
+                if let host = URL(string: entry.url)?.host(), !host.isEmpty {
+                    Text(host).foregroundStyle(.secondary)
+                } else if !entry.userName.isEmpty {
+                    Text(entry.userName).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
     var body: some View {
         Form {
+            Section {
+                header
+            }
             Section {
                 row("Title", entry.title)
                 row("User name", entry.userName, copyable: true)

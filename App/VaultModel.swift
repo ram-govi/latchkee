@@ -164,7 +164,9 @@ struct GroupItem: Identifiable, Hashable {
             return GroupItem(id: id, name: group.name, iconID: group.iconID,
                              isRecycleBin: id == vault.recycleBinID, children: kids.isEmpty ? nil : kids)
         }
-        return build(root).map { [$0] } ?? []
+        // The root group is "All Entries"; list its children as the top level so the
+        // sidebar keeps to two levels where it can.
+        return build(root)?.children ?? []
     }
 
     /// For each group, the IDs of entries in it and all its subgroups.

@@ -222,7 +222,7 @@ struct ModelViewTests {
         #expect(refs[2].groupPath == ["Root", "Banking", "Cards"])
         // EntryReference has no field that could hold a password.
         let labels = Mirror(reflecting: refs[0]).children.compactMap(\.label)
-        #expect(Set(labels) == ["id", "title", "userName", "url", "tags", "groupPath"])
+        #expect(Set(labels) == ["id", "title", "userName", "url", "tags", "groupPath", "iconID"])
     }
 
     @Test func recycleBinDisabledIncludesItsEntries() throws {

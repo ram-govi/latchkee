@@ -11,6 +11,8 @@ public struct EntryReference: Sendable, Identifiable, Hashable {
     public let tags: [String]
     /// Group names from the top-level group down to the entry's group.
     public let groupPath: [String]
+    /// KeePass standard icon number, if set.
+    public var iconID: Int? = nil
 }
 
 extension Vault {
@@ -20,7 +22,8 @@ extension Vault {
         allEntries().compactMap { entry, groupPath in
             guard let id = entry.id else { return nil }
             return EntryReference(id: id, title: entry.title, userName: entry.userName,
-                                  url: entry.url, tags: entry.tags, groupPath: groupPath)
+                                  url: entry.url, tags: entry.tags, groupPath: groupPath,
+                                  iconID: entry.iconID)
         }
     }
 }

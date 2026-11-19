@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Password, optional key file, and unlock progress (design item 40).
@@ -13,61 +14,78 @@ struct UnlockView: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 40))
-                .foregroundStyle(.secondary)
-            Text(model.databaseURL?.lastPathComponent ?? "Database")
-                .font(.title2.weight(.semibold))
+        ZStack {
+            // Content layer: a quiet wash of the brand colour for the glass to pick up.
+            LinearGradient(colors: [Color.accentColor.opacity(0.28), Color.accentColor.opacity(0.04)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
 
-            Form {
-                SecureField("Master password", text: $password)
-                    .focused($passwordFocused)
-                    .disabled(noPassword || isUnlocking)
-                    .onSubmit(unlock)
-                Toggle("This database has no password (key file only)", isOn: $noPassword)
-                    .disabled(isUnlocking)
-                LabeledContent("Key file") {
-                    HStack {
-                        Text(keyFileURL?.lastPathComponent ?? "None")
-                            .foregroundStyle(keyFileURL == nil ? .secondary : .primary)
-                        Button("Choose…") { keyFileURL = model.chooseKeyFile() }
-                        if keyFileURL != nil {
-                            Button("Clear") { keyFileURL = nil }
+            VStack(spacing: 20) {
+                VStack(spacing: 8) {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .frame(width: 96, height: 96)
+                        .accessibilityHidden(true)
+                    Text(model.databaseURL?.lastPathComponent ?? "Database")
+                        .font(.title2.weight(.semibold))
+                }
+
+                Form {
+                    SecureField("Master password", text: $password)
+                        .focused($passwordFocused)
+                        .disabled(noPassword || isUnlocking)
+                        .onSubmit(unlock)
+                    Toggle("This database has no password (key file only)", isOn: $noPassword)
+                        .disabled(isUnlocking)
+                    LabeledContent("Key file") {
+                        HStack {
+                            Text(keyFileURL?.lastPathComponent ?? "None")
+                                .foregroundStyle(keyFileURL == nil ? .secondary : .primary)
+                            Button("Choose…") { keyFileURL = model.chooseKeyFile() }
+                            if keyFileURL != nil {
+                                Button("Clear") { keyFileURL = nil }
+                            }
                         }
+                        .disabled(isUnlocking)
                     }
-                    .disabled(isUnlocking)
                 }
-            }
-            .formStyle(.grouped)
-            .frame(maxWidth: 440)
-            .fixedSize(horizontal: false, vertical: true)
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .scrollDisabled(true)
+                .fixedSize(horizontal: false, vertical: true)
 
-            if let message = model.errorMessage {
-                Text(message)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 440)
-            }
-
-            HStack {
-                Button("Open Another…") { model.chooseDatabase() }
-                    .disabled(isUnlocking)
-                Spacer()
-                if isUnlocking {
-                    ProgressView().controlSize(.small)
-                    Text("Unlocking…").foregroundStyle(.secondary)
-                    Button("Cancel") { model.cancelUnlock() }
-                        .keyboardShortcut(.cancelAction)
-                } else {
-                    Button("Unlock", action: unlock)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(!canUnlock)
+                if let message = model.errorMessage {
+                    Label(message, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
                 }
+
+                HStack {
+                    Button("Open Another Database…") { model.chooseDatabase() }
+                        .disabled(isUnlocking)
+                    Spacer()
+                    if isUnlocking {
+                        ProgressView().controlSize(.small)
+                        Text("Unlocking…").foregroundStyle(.secondary)
+                        Button("Cancel") { model.cancelUnlock() }
+                            .keyboardShortcut(.cancelAction)
+                    } else {
+                        Button("Unlock", action: unlock)
+                            .keyboardShortcut(.defaultAction)
+                            .controlSize(.large)
+                            .prominentGlassButton()
+                            .disabled(!canUnlock)
+                    }
+                }
+                .padding(.horizontal, 20)
             }
-            .frame(maxWidth: 440)
+            .padding(.vertical, 28)
+            .frame(maxWidth: 480)
+            .glassPanel(cornerRadius: 28)
+            .padding(32)
         }
-        .padding(32)
         .onAppear { passwordFocused = true }
     }
 
@@ -80,5 +98,29 @@ struct UnlockView: View {
         model.unlock(password: noPassword ? nil : password, keyFileURL: keyFileURL)
         // The model has hashed what it needs; don't keep the text in view state.
         password = ""
+    }
+}
+
+private extension View {
+    /// Liquid Glass on macOS 26 and later; the regular material before that.
+    /// Used once, for the floating unlock panel (functional layer, not content).
+    @ViewBuilder
+    func glassPanel(cornerRadius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(macOS 26, *) {
+            glassEffect(.regular, in: shape)
+        } else {
+            background(.regularMaterial, in: shape)
+        }
+    }
+
+    /// The window's one prominent action.
+    @ViewBuilder
+    func prominentGlassButton() -> some View {
+        if #available(macOS 26, *) {
+            buttonStyle(.glassProminent)
+        } else {
+            buttonStyle(.borderedProminent)
+        }
     }
 }
