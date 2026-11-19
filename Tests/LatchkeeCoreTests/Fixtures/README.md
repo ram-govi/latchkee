@@ -8,7 +8,7 @@ data only; never put real secrets here.
 | File | Made with | Contents |
 |---|---|---|
 | `kdbx31-kxc-aeskdf.kdbx` | `keepassxc-cli` 2.8.0 `db-create -p` | **KDBX 3.1**, AES-KDF, AES-256. Entries "Example Login" (alice / `S3cret-Pass!`, URL, two-line notes with `& <tags>`) and "Unicode Entry" (bob / `üñíçødé-pässwörd`). Used to test the Decision 11 rejection message. |
-| `kxc-argon2d-aes.kdbx` | KeePassXC app (owner, 2026-11-19) | **KDBX 4.0**, AES-256, gzip, Argon2d v0x13 (64 MiB, 80 iterations, 4 lanes; ≈0.84 s release build). Database name "Test", one group, **no entries**. Real KeePassXC default settings; slow to unlock, so use it in few tests. |
+| `kxc-argon2d-aes.kdbx` | KeePassXC app (owner, 2026-11-19) | **KDBX 4.0**, AES-256, gzip, Argon2d v0x13 (64 MiB, 80 iterations, 4 lanes; ≈0.84 s release build). Database name "Test", one group, one entry: "google.com" (username `ramprasadg`, URL `google.com`, dummy password). Real KeePassXC default settings; slow to unlock, so use it in few tests. |
 | `keyfile-xml.keyx` | `keepassxc-cli db-create --set-key-file` | XML keyfile v2.0 (`<Data Hash=…>`). |
 | `keyfile-binary32.key` | `head -c 32 /dev/urandom` | 32 raw bytes (used as is). |
 | `keyfile-hex64.key` | 32 random bytes as 64 hex characters | Decoded from hex. |
