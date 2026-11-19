@@ -4,6 +4,7 @@ import SwiftUI
 /// Three-pane browser: groups, matching entries, entry details (design item 40).
 struct VaultSplitView: View {
     @Environment(VaultModel.self) private var model
+    @State private var confirmsPermanentDelete = false
 
     var body: some View {
         @Bindable var model = model
@@ -42,6 +43,16 @@ struct VaultSplitView: View {
                 }
                 .padding(.vertical, 2)
                 .tag(entry.id)
+                .contextMenu {
+                    Button("Edit…") {
+                        model.selectedEntryID = entry.id
+                        model.beginEditingSelectedEntry()
+                    }
+                    Button("Delete…") {
+                        model.selectedEntryID = entry.id
+                        requestDelete()
+                    }
+                }
             }
             .overlay {
                 if model.results.isEmpty {
@@ -71,11 +82,39 @@ struct VaultSplitView: View {
             }
         }
         .navigationTitle(vaultTitle)
+        .navigationSubtitle(model.hasUnsavedChanges ? "Edited" : "")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button { model.lock() } label: { Label("Lock", systemImage: "lock") }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { model.beginNewEntry() } label: { Label("New Entry", systemImage: "plus") }
+                    .help("New Entry (⌘N)")
+                    .disabled(!model.canAddEntry)
+                Button { Task { await model.saveChanges() } } label: {
+                    Label("Save", systemImage: "square.and.arrow.down")
+                }
+                .help("Save (⌘S)")
+                .disabled(!model.hasUnsavedChanges || model.isSaving)
+                Button { model.requestLock() } label: { Label("Lock", systemImage: "lock") }
                     .help("Lock (⌘L)")
             }
+        }
+        .sheet(item: Binding(get: { model.editingEntry }, set: { model.editingEntry = $0 })) { form in
+            EntryEditorView(form: form)
+        }
+        .confirmationDialog("Delete this entry permanently?", isPresented: $confirmsPermanentDelete) {
+            Button("Delete Permanently", role: .destructive) { model.deleteSelectedEntry() }
+        } message: {
+            Text("It isn't in a recycle bin, so it can't be restored after you save.")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .deleteSelectedEntry)) { _ in requestDelete() }
+    }
+
+    /// Moving to the recycle bin needs no confirmation; deleting for good does.
+    private func requestDelete() {
+        guard model.canEditSelectedEntry else { return }
+        if model.deletingSelectedEntryIsPermanent {
+            confirmsPermanentDelete = true
+        } else {
+            model.deleteSelectedEntry()
         }
     }
 
@@ -83,4 +122,9 @@ struct VaultSplitView: View {
         guard let name = model.vault?.name, !name.isEmpty else { return "Latchkee" }
         return name
     }
+}
+
+extension Notification.Name {
+    /// Sent by Edit > Delete so the split view can confirm a permanent delete.
+    static let deleteSelectedEntry = Notification.Name("LatchkeeDeleteSelectedEntry")
 }

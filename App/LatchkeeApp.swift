@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct LatchkeeApp: App {
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var model: VaultModel
     @State private var commandBar: CommandBarController
 
@@ -18,14 +19,28 @@ struct LatchkeeApp: App {
                 .environment(model)
                 .frame(minWidth: 760, minHeight: 460)
                 .modifier(MainWindowOpener(commandBar: commandBar))
+                .onAppear { appDelegate.model = model }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     model.pasteboard.clearIfOurs()
                 }
         }
         .commands {
             CommandGroup(replacing: .newItem) {
+                Button("New Entry") { model.beginNewEntry() }
+                    .keyboardShortcut("n")
+                    .disabled(!model.canAddEntry)
                 Button("Open Database…") { model.chooseDatabase() }
                     .keyboardShortcut("o")
+            }
+            CommandGroup(replacing: .saveItem) {
+                Button("Save") { Task { await model.saveChanges() } }
+                    .keyboardShortcut("s")
+                    .disabled(!model.hasUnsavedChanges || model.isSaving)
+                Button("Save as Copy…") { Task { await model.saveCopy() } }
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                    .disabled(!model.isUnlocked)
+                Button("Revert to Saved") { model.discardChanges() }
+                    .disabled(!model.hasUnsavedChanges)
             }
             CommandGroup(after: .pasteboard) {
                 Divider()
@@ -35,9 +50,18 @@ struct LatchkeeApp: App {
                 Button("Copy Password") { model.copyPassword() }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
                     .disabled(!model.canCopyPassword)
+                Divider()
+                Button("Edit Entry…") { model.beginEditingSelectedEntry() }
+                    .keyboardShortcut("e")
+                    .disabled(!model.canEditSelectedEntry)
+                Button("Delete Entry…") {
+                    NotificationCenter.default.post(name: .deleteSelectedEntry, object: nil)
+                }
+                .keyboardShortcut(.delete)
+                .disabled(!model.canEditSelectedEntry)
             }
             CommandMenu("Vault") {
-                Button("Lock") { model.lock() }
+                Button("Lock") { model.requestLock() }
                     .keyboardShortcut("l")
                     .disabled(!model.isUnlocked)
                 Divider()
@@ -61,5 +85,21 @@ private struct MainWindowOpener: ViewModifier {
         content.onAppear {
             commandBar.openMainWindow = { openWindow(id: "main") }
         }
+    }
+}
+
+/// Asks "Save / Don't Save / Cancel" before quitting with unsaved edits
+/// (Decision 9). The main window may be closed, so the prompt is an `NSAlert`.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var model: VaultModel?
+
+    @MainActor
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model, model.hasUnsavedChanges || model.editingEntry != nil else { return .terminateNow }
+        Task { @MainActor in
+            let proceed = await model.resolveUnsavedChanges()
+            sender.reply(toApplicationShouldTerminate: proceed)
+        }
+        return .terminateLater
     }
 }
