@@ -33,6 +33,15 @@ public struct VariantDictionary: Equatable, Sendable {
         entries.first { $0.key == key }?.value
     }
 
+    /// Replaces the value for `key` in place, or appends it, keeping entry order.
+    public mutating func set(_ key: String, _ value: Value) {
+        if let i = entries.firstIndex(where: { $0.key == key }) {
+            entries[i].value = value
+        } else {
+            entries.append(Entry(key: key, value: value))
+        }
+    }
+
     init(parsing bytes: [UInt8]) throws(KDBXError) {
         var reader = ByteReader(bytes)
         let version = try reader.readUInt16("VariantDictionary version")

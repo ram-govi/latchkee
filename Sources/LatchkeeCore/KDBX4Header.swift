@@ -176,7 +176,30 @@ public struct KDBX4Header: Equatable, Sendable {
         unknownFields = unknown
     }
 
-    private static func kdfParameters(from dict: VariantDictionary) throws(KDBXError) -> KDFParameters {
+    /// Header bytes from the signature through the end-of-header field, in
+    /// KeePass's field order: cipher, compression, master seed, IV, KDF
+    /// parameters, public custom data, then fields this version doesn't know.
+    static func serializeFields(versionMinor: UInt16, cipher: PayloadCipher, compression: PayloadCompression,
+                                masterSeed: [UInt8], encryptionIV: [UInt8], kdfDictionary: VariantDictionary,
+                                publicCustomData: VariantDictionary?, unknownFields: [Field]) -> [UInt8] {
+        var out = signature1.littleEndianBytes + signature2KDBX.littleEndianBytes
+            + versionMinor.littleEndianBytes + UInt16(4).littleEndianBytes
+        func field(_ id: UInt8, _ value: [UInt8]) {
+            out += [id] + UInt32(value.count).littleEndianBytes + value
+        }
+        let cipherUUID = cipher == .aes256CBC ? PayloadCipher.aesUUID : PayloadCipher.chaCha20UUID
+        field(FieldID.cipherID.rawValue, cipherUUID.bytes)
+        field(FieldID.compressionFlags.rawValue, compression.rawValue.littleEndianBytes)
+        field(FieldID.masterSeed.rawValue, masterSeed)
+        field(FieldID.encryptionIV.rawValue, encryptionIV)
+        field(FieldID.kdfParameters.rawValue, kdfDictionary.serialize())
+        if let publicCustomData { field(FieldID.publicCustomData.rawValue, publicCustomData.serialize()) }
+        for extra in unknownFields { field(extra.id, extra.value) }
+        field(FieldID.end.rawValue, Array("\r\n\r\n".utf8))
+        return out
+    }
+
+    static func kdfParameters(from dict: VariantDictionary) throws(KDBXError) -> KDFParameters {
         guard case .bytes(let uuidBytes) = dict["$UUID"], uuidBytes.count == 16 else {
             throw .invalidKDFParameters("missing $UUID")
         }

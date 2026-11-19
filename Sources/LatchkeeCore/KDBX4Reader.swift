@@ -4,7 +4,8 @@ import Foundation
 public struct KDBX4Document: Sendable {
     public let header: KDBX4Header
     public let innerHeader: InnerHeader
-    public let root: KDBXNode
+    /// The tree edits change and saving writes (Decision 6).
+    public var root: KDBXNode
 }
 
 /// Read pipeline (design item 25): header → key derivation → header HMAC →
