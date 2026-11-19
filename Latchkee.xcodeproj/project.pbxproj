@@ -8,12 +8,14 @@
 
 /* Begin PBXBuildFile section */
 		17BC92493B23F5BAEF53B947 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 5144A2A54AABDAF82D51EA1E /* AppIcon.icon */; };
+		24C077A7615F0D8F562064F9 /* CommandBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35965718D268DC8B2655E009 /* CommandBarView.swift */; };
 		327D9A50D1E133A2785F071E /* VaultModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4F0C95B32BAC25657C12598 /* VaultModel.swift */; };
 		4101FD8D5734BDD5B2343CD3 /* LatchkeeModel in Frameworks */ = {isa = PBXBuildFile; productRef = F4173A0A86CFD85020CF51D4 /* LatchkeeModel */; };
 		44175E0A8EF1D36180847C51 /* LatchkeeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D54464F6EFA1204624FDFD8 /* LatchkeeApp.swift */; };
 		4909469903A4F703E44EF78B /* UnlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7417CBBE94A18D8ADBEEF3A4 /* UnlockView.swift */; };
 		725884FDB3B1B31B1442A6EF /* LatchkeeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3A0C50F8548B9ED28E1D2C85 /* LatchkeeCore */; };
 		8ABED45A987045E43F547276 /* LatchkeeSearch in Frameworks */ = {isa = PBXBuildFile; productRef = 282D84ECCC14B97E06C34D20 /* LatchkeeSearch */; };
+		8CB29ED5D35312E0F189AEE7 /* CommandBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C39446E67B6316993968087F /* CommandBarController.swift */; };
 		8ED23CCB1F2E3E523208A4A1 /* KeePassIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = E090302B9C0D3BFF4CF1995E /* KeePassIcon.swift */; };
 		9FA0BECA5CC7BE50BD6986E6 /* TouchIDEnrollment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 413547BCA52B537EC9FE602F /* TouchIDEnrollment.swift */; };
 		A68169FD258127D5C58553D0 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37539F2CB58C592CC3C910FA /* SettingsView.swift */; };
@@ -27,6 +29,7 @@
 /* Begin PBXFileReference section */
 		020BF3A607E953C8D48C655E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		31353C22B2A88E5DC7C1FE5E /* Latchkee.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Latchkee.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		35965718D268DC8B2655E009 /* CommandBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandBarView.swift; sourceTree = "<group>"; };
 		37539F2CB58C592CC3C910FA /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		413547BCA52B537EC9FE602F /* TouchIDEnrollment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchIDEnrollment.swift; sourceTree = "<group>"; };
 		5144A2A54AABDAF82D51EA1E /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
@@ -35,6 +38,7 @@
 		9D54464F6EFA1204624FDFD8 /* LatchkeeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LatchkeeApp.swift; sourceTree = "<group>"; };
 		B3E51301434947E9F3D6F8A6 /* VaultSplitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultSplitView.swift; sourceTree = "<group>"; };
 		BC383B1DAC127359C494DD93 /* Latchkee */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Latchkee; path = .; sourceTree = SOURCE_ROOT; };
+		C39446E67B6316993968087F /* CommandBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandBarController.swift; sourceTree = "<group>"; };
 		E090302B9C0D3BFF4CF1995E /* KeePassIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeePassIcon.swift; sourceTree = "<group>"; };
 		E4F0C95B32BAC25657C12598 /* VaultModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultModel.swift; sourceTree = "<group>"; };
 		EDCD33BB86F9C36B3A6C0BF8 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
@@ -55,6 +59,15 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		105C447DED92E50B2D54F356 /* CommandBar */ = {
+			isa = PBXGroup;
+			children = (
+				C39446E67B6316993968087F /* CommandBarController.swift */,
+				35965718D268DC8B2655E009 /* CommandBarView.swift */,
+			);
+			path = CommandBar;
+			sourceTree = "<group>";
+		};
 		2DB99AFB834DAF172FFC9049 = {
 			isa = PBXGroup;
 			children = (
@@ -88,6 +101,7 @@
 				9D54464F6EFA1204624FDFD8 /* LatchkeeApp.swift */,
 				413547BCA52B537EC9FE602F /* TouchIDEnrollment.swift */,
 				E4F0C95B32BAC25657C12598 /* VaultModel.swift */,
+				105C447DED92E50B2D54F356 /* CommandBar */,
 				E7BE11F80D25A09A6AC625DB /* Views */,
 			);
 			path = App;
@@ -186,6 +200,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8CB29ED5D35312E0F189AEE7 /* CommandBarController.swift in Sources */,
+				24C077A7615F0D8F562064F9 /* CommandBarView.swift in Sources */,
 				E157E18D91A296DD45A8CE7E /* EntryDetailView.swift in Sources */,
 				8ED23CCB1F2E3E523208A4A1 /* KeePassIcon.swift in Sources */,
 				44175E0A8EF1D36180847C51 /* LatchkeeApp.swift in Sources */,

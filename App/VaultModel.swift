@@ -273,7 +273,25 @@ final class VaultModel {
         pasteboard.copySecret(secret)
     }
 
+    /// Copy actions for the command bar, which has its own selection.
+    func copyPassword(of id: UUID) {
+        guard let secret = vault?.entry(id: id)?.password, secret.count > 0 else { return }
+        pasteboard.copySecret(secret)
+    }
+
+    func copyUserName(of id: UUID) {
+        guard let name = vault?.entry(id: id)?.userName, !name.isEmpty else { return }
+        pasteboard.copyPlain(name)
+    }
+
     // MARK: Searching
+
+    /// Top matches for the command bar, independent of the main window's search
+    /// text and group filter.
+    func quickSearch(_ query: String, limit: Int = 8) async -> [EntryReference] {
+        guard let index else { return [] }
+        return await index.search(query, limit: limit).map(\.reference)
+    }
 
     private func refreshResults() {
         guard let index else { return }

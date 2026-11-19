@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage(AutoLockService.timeoutDefaultsKey)
     private var autoLockMinutes = AutoLockService.defaultTimeoutMinutes
     @State private var touchIDEnrolled = TouchIDEnrollment.hasAny
+    @AppStorage(HotKey.defaultsKey) private var hotKeyID = HotKey.default.id
     @State private var confirmTurnOff = false
 
     var body: some View {
@@ -22,6 +23,20 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             } header: {
                 Text("Auto-Lock")
+            }
+            Section {
+                Picker("Show command bar", selection: $hotKeyID) {
+                    ForEach(HotKey.choices) { key in
+                        Text(key.displayString).tag(key.id)
+                    }
+                    Divider()
+                    Text("Off").tag(HotKey.offID)
+                }
+                Text("Works from any app. Search, then press Return to copy the password or Command-Return to copy the user name.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Command Bar")
             }
             Section {
                 LabeledContent("Saved keys") {
