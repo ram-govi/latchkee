@@ -31,6 +31,13 @@ struct VaultSplitView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                        // groupPath starts at the root group, which the sidebar shows as All Entries.
+                        if model.isSearchingAllEntries, entry.groupPath.count > 1 {
+                            Label(entry.groupPath.dropFirst().joined(separator: " › "), systemImage: "folder")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        }
                     }
                 }
                 .padding(.vertical, 2)
@@ -47,6 +54,13 @@ struct VaultSplitView: View {
                 }
             }
             .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search titles, users, websites, notes")
+            .searchScopes($model.searchScope) {
+                // Only meaningful once a group is selected.
+                if let group = model.selectedGroupName {
+                    Text("All Entries").tag(VaultModel.SearchScope.allEntries)
+                    Text(group).tag(VaultModel.SearchScope.selectedGroup)
+                }
+            }
             .navigationSplitViewColumnWidth(min: 220, ideal: 280)
         } detail: {
             if let id = model.selectedEntryID, let entry = model.vault?.entry(id: id) {
