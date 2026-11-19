@@ -6,6 +6,8 @@ import SwiftUI
 struct SettingsView: View {
     @AppStorage(AutoLockService.timeoutDefaultsKey)
     private var autoLockMinutes = AutoLockService.defaultTimeoutMinutes
+    @State private var touchIDEnrolled = TouchIDEnrollment.hasAny
+    @State private var confirmTurnOff = false
 
     var body: some View {
         Form {
@@ -22,6 +24,17 @@ struct SettingsView: View {
                 Text("Auto-Lock")
             }
             Section {
+                LabeledContent("Saved keys") {
+                    Button("Turn Off Touch ID…", role: .destructive) { confirmTurnOff = true }
+                        .disabled(!touchIDEnrolled)
+                }
+                Text("Turn Touch ID on for a database from its unlock screen. Adding or removing a fingerprint turns it off automatically.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Touch ID")
+            }
+            Section {
                 Text("Copied passwords are cleared after 30 seconds, when Latchkee locks, and when it quits — unless you've copied something else since.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -30,6 +43,14 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .confirmationDialog("Turn off Touch ID for all databases?", isPresented: $confirmTurnOff) {
+            Button("Turn Off Touch ID", role: .destructive) {
+                TouchIDEnrollment.removeAll()
+                touchIDEnrolled = false
+            }
+        } message: {
+            Text("The keys saved for Touch ID are deleted. You'll need each database's master password to unlock it and to turn Touch ID on again.")
+        }
         .frame(width: 440)
         .fixedSize(horizontal: false, vertical: true)
         .onAppear {

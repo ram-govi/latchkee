@@ -51,5 +51,5 @@ jobs:
       - name: Build app
         run: |
           xcodebuild -project Latchkee.xcodeproj -scheme Latchkee -configuration Debug \
-            -derivedDataPath .build/xcode CODE_SIGN_IDENTITY=- build 2>&1 | tee app-build.log | tail -5
+            -derivedDataPath .build/xcode CODE_SIGNING_ALLOWED=NO build 2>&1 | tee app-build.log | tail -5
           if grep -E "^/.*(warning|error):" app-build.log; then exit 1; fi

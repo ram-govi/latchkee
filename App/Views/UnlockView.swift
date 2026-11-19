@@ -7,6 +7,7 @@ struct UnlockView: View {
     @State private var password = ""
     @State private var noPassword = false
     @State private var keyFileURL: URL?
+    @State private var enrollTouchID = false
     @FocusState private var passwordFocused: Bool
 
     private var isUnlocking: Bool {
@@ -37,6 +38,10 @@ struct UnlockView: View {
                         .onSubmit(unlock)
                     Toggle("This database has no password (key file only)", isOn: $noPassword)
                         .disabled(isUnlocking)
+                    if model.canEnrollTouchID && !model.isTouchIDEnrolled {
+                        Toggle("Unlock with Touch ID next time", isOn: $enrollTouchID)
+                            .disabled(isUnlocking)
+                    }
                     LabeledContent("Key file") {
                         HStack {
                             Text(keyFileURL?.lastPathComponent ?? "None")
@@ -72,6 +77,15 @@ struct UnlockView: View {
                         Button("Cancel") { model.cancelUnlock() }
                             .keyboardShortcut(.cancelAction)
                     } else {
+                        if model.isTouchIDEnrolled {
+                            Button {
+                                model.unlockWithTouchID()
+                            } label: {
+                                Label("Touch ID", systemImage: "touchid")
+                            }
+                            .controlSize(.large)
+                            .help("Unlock with Touch ID")
+                        }
                         Button("Unlock", action: unlock)
                             .keyboardShortcut(.defaultAction)
                             .controlSize(.large)
@@ -86,7 +100,13 @@ struct UnlockView: View {
             .glassPanel(cornerRadius: 28)
             .padding(32)
         }
-        .onAppear { passwordFocused = true }
+        .onAppear {
+            passwordFocused = true
+            // Offer Touch ID straight away; cancelling leaves the password field ready.
+            if model.isTouchIDEnrolled && model.errorMessage == nil {
+                model.unlockWithTouchID()
+            }
+        }
     }
 
     private var canUnlock: Bool {
@@ -95,7 +115,8 @@ struct UnlockView: View {
 
     private func unlock() {
         guard canUnlock, !isUnlocking else { return }
-        model.unlock(password: noPassword ? nil : password, keyFileURL: keyFileURL)
+        model.unlock(password: noPassword ? nil : password, keyFileURL: keyFileURL,
+                     enrollTouchID: enrollTouchID && model.canEnrollTouchID)
         // The model has hashed what it needs; don't keep the text in view state.
         password = ""
     }
