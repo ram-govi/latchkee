@@ -40,6 +40,11 @@ public final class SecureBytes: @unchecked Sendable {
         try body(UnsafeRawBufferPointer(start: pointer, count: count))
     }
 
+    /// Writes into the buffer, so secrets can be built in place without a copy.
+    func withUnsafeMutableBytes<R, E: Error>(_ body: (UnsafeMutableRawBufferPointer) throws(E) -> R) throws(E) -> R {
+        try body(UnsafeMutableRawBufferPointer(start: pointer, count: count))
+    }
+
     /// Zeroes the contents. `memset_s` is not removed by the optimizer.
     public func wipe() {
         guard let pointer, count > 0 else { return }
