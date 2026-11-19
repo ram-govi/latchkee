@@ -1,0 +1,110 @@
+import AppKit
+import LatchkeeCore
+import LatchkeeModel
+import SwiftUI
+
+/// Read-only entry details. Secrets stay in `SecureBytes` and become a `String`
+/// only while "Reveal" is on (design item 40). Copying secrets to the clipboard
+/// arrives with the concealed pasteboard service in Phase 2.
+struct EntryDetailView: View {
+    let entry: Entry
+
+    var body: some View {
+        Form {
+            Section {
+                row("Title", entry.title)
+                row("User name", entry.userName, copyable: true)
+                SecretRow(label: "Password", secret: entry.password)
+                if !entry.url.isEmpty {
+                    LabeledContent("URL") {
+                        if let url = URL(string: entry.url), url.scheme != nil {
+                            Link(entry.url, destination: url)
+                        } else {
+                            Text(entry.url).textSelection(.enabled)
+                        }
+                    }
+                }
+                if !entry.tags.isEmpty {
+                    row("Tags", entry.tags.joined(separator: ", "))
+                }
+            }
+            if !entry.customFields.isEmpty {
+                Section("Fields") {
+                    ForEach(entry.customFields, id: \.key) { field in
+                        switch field.value {
+                        case .text(let text): row(field.key, text, copyable: true)
+                        case .protected(let secret): SecretRow(label: field.key, secret: secret)
+                        }
+                    }
+                }
+            }
+            if !entry.notes.isEmpty {
+                Section("Notes") {
+                    Text(entry.notes).textSelection(.enabled)
+                }
+            }
+            if !entry.attachments.isEmpty {
+                Section("Attachments") {
+                    ForEach(entry.attachments, id: \.name) { file in
+                        LabeledContent(file.name) {
+                            Text(file.size.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "missing")
+                        }
+                    }
+                }
+            }
+            Section("History and times") {
+                if let created = entry.times.creation { LabeledContent("Created", value: created.formatted()) }
+                if let modified = entry.times.lastModification { LabeledContent("Modified", value: modified.formatted()) }
+                if entry.times.expires, let expiry = entry.times.expiry {
+                    LabeledContent("Expires", value: expiry.formatted())
+                }
+                LabeledContent("Previous versions", value: "\(entry.history.count)")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private func row(_ label: String, _ value: String, copyable: Bool = false) -> some View {
+        if !value.isEmpty {
+            LabeledContent(label) {
+                HStack {
+                    Text(value).textSelection(.enabled)
+                    if copyable {
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(value, forType: .string)
+                        } label: { Image(systemName: "doc.on.doc") }
+                            .buttonStyle(.borderless)
+                            .help("Copy \(label.lowercased())")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Masked secret with a Reveal toggle. The decoded `String` exists only while
+/// revealed and is dropped when hidden or when the view goes away.
+private struct SecretRow: View {
+    let label: String
+    let secret: SecureBytes?
+    @State private var revealed: String?
+
+    var body: some View {
+        if let secret, secret.count > 0 {
+            LabeledContent(label) {
+                HStack {
+                    Text(revealed ?? String(repeating: "•", count: 10))
+                        .font(.body.monospaced())
+                        .textSelection(.enabled)
+                    Button(revealed == nil ? "Reveal" : "Hide") {
+                        revealed = revealed == nil ? String(decoding: secret.unsafeCopy(), as: UTF8.self) : nil
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+            .onDisappear { revealed = nil }
+        }
+    }
+}
