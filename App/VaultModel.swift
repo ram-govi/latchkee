@@ -34,6 +34,31 @@ final class VaultModel {
     var selectedGroupID: UUID? { didSet { refreshResults() } }
     var selectedEntryID: UUID?
     var searchText = "" { didSet { refreshResults() } }
+    /// Where a search looks. Searching covers every entry unless the user narrows
+    /// it to the selected group; browsing without a query always shows the group.
+    var searchScope: SearchScope = .allEntries { didSet { refreshResults() } }
+
+    enum SearchScope: Hashable {
+        case allEntries
+        case selectedGroup
+    }
+
+    /// True while a query is filtering across all groups, so rows should say
+    /// which group each entry is in.
+    var isSearchingAllEntries: Bool {
+        !searchText.isEmpty && (searchScope == .allEntries || selectedGroupID == nil)
+    }
+
+    var selectedGroupName: String? {
+        func find(_ items: [GroupItem]) -> String? {
+            for item in items {
+                if item.id == selectedGroupID { return item.name }
+                if let name = find(item.children ?? []) { return name }
+            }
+            return nil
+        }
+        return selectedGroupID == nil ? nil : find(groups)
+    }
 
     let pasteboard = PasteboardService()
     private let bookmarks = BookmarkManager()
@@ -248,6 +273,7 @@ final class VaultModel {
         selectedEntryID = nil
         selectedGroupID = nil
         searchText = ""
+        searchScope = .allEntries
         if case .unavailable = state { return }
         if databaseURL != nil { state = .locked }
     }
@@ -296,7 +322,8 @@ final class VaultModel {
     private func refreshResults() {
         guard let index else { return }
         let query = searchText
-        let allowed = selectedGroupID.flatMap { entryIDsByGroup[$0] }
+        let filtersByGroup = searchText.isEmpty || searchScope == .selectedGroup
+        let allowed = filtersByGroup ? selectedGroupID.flatMap { entryIDsByGroup[$0] } : nil
         searchTask?.cancel()
         searchTask = Task {
             let found = await index.search(query)

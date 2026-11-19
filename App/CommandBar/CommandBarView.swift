@@ -98,7 +98,7 @@ struct CommandBarView: View {
                     .lineLimit(1)
             }
             Spacer()
-            if !entry.groupPath.isEmpty {
+            if entry.groupPath.count > 1 {
                 Text(entry.groupPath.last ?? "")
                     .font(.caption)
                     .foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
