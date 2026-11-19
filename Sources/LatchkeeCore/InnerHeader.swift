@@ -43,6 +43,15 @@ public struct InnerHeader: Equatable, Sendable {
         case binary = 3
     }
 
+    init(streamCipher: InnerStreamCipher, streamKey: [UInt8], binaries: [Binary],
+         unknownFields: [Field], xmlOffset: Int = 0) {
+        self.streamCipher = streamCipher
+        self.streamKey = streamKey
+        self.binaries = binaries
+        self.unknownFields = unknownFields
+        self.xmlOffset = xmlOffset
+    }
+
     public init(parsing payload: [UInt8]) throws(KDBXError) {
         var reader = ByteReader(payload, truncated: { .corruptPayload("inner header: truncated \($0)") })
         var cipherID: UInt32?
