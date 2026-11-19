@@ -1,0 +1,378 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		327D9A50D1E133A2785F071E /* VaultModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4F0C95B32BAC25657C12598 /* VaultModel.swift */; };
+		4101FD8D5734BDD5B2343CD3 /* LatchkeeModel in Frameworks */ = {isa = PBXBuildFile; productRef = F4173A0A86CFD85020CF51D4 /* LatchkeeModel */; };
+		44175E0A8EF1D36180847C51 /* LatchkeeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D54464F6EFA1204624FDFD8 /* LatchkeeApp.swift */; };
+		4909469903A4F703E44EF78B /* UnlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7417CBBE94A18D8ADBEEF3A4 /* UnlockView.swift */; };
+		725884FDB3B1B31B1442A6EF /* LatchkeeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3A0C50F8548B9ED28E1D2C85 /* LatchkeeCore */; };
+		8ABED45A987045E43F547276 /* LatchkeeSearch in Frameworks */ = {isa = PBXBuildFile; productRef = 282D84ECCC14B97E06C34D20 /* LatchkeeSearch */; };
+		AF27E10E235EBA362FE9CAF2 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDCD33BB86F9C36B3A6C0BF8 /* RootView.swift */; };
+		E157E18D91A296DD45A8CE7E /* EntryDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91C39EB5178BF89EA93F6D70 /* EntryDetailView.swift */; };
+		F1654141D3EE72E9A3400F00 /* VaultSplitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3E51301434947E9F3D6F8A6 /* VaultSplitView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		31353C22B2A88E5DC7C1FE5E /* Latchkee.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Latchkee.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7417CBBE94A18D8ADBEEF3A4 /* UnlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockView.swift; sourceTree = "<group>"; };
+		91C39EB5178BF89EA93F6D70 /* EntryDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryDetailView.swift; sourceTree = "<group>"; };
+		9D54464F6EFA1204624FDFD8 /* LatchkeeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LatchkeeApp.swift; sourceTree = "<group>"; };
+		B3E51301434947E9F3D6F8A6 /* VaultSplitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultSplitView.swift; sourceTree = "<group>"; };
+		BC383B1DAC127359C494DD93 /* Latchkee */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Latchkee; path = .; sourceTree = SOURCE_ROOT; };
+		E4F0C95B32BAC25657C12598 /* VaultModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultModel.swift; sourceTree = "<group>"; };
+		EDCD33BB86F9C36B3A6C0BF8 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		8EF48849655E7406404B7F47 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				725884FDB3B1B31B1442A6EF /* LatchkeeCore in Frameworks */,
+				4101FD8D5734BDD5B2343CD3 /* LatchkeeModel in Frameworks */,
+				8ABED45A987045E43F547276 /* LatchkeeSearch in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		2DB99AFB834DAF172FFC9049 = {
+			isa = PBXGroup;
+			children = (
+				BE839D5591C2D5675E241D2A /* App */,
+				A166D8BDFC06733ED79747B7 /* Packages */,
+				A37989A9BBD4865212C453B3 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A166D8BDFC06733ED79747B7 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				BC383B1DAC127359C494DD93 /* Latchkee */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		A37989A9BBD4865212C453B3 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				31353C22B2A88E5DC7C1FE5E /* Latchkee.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		BE839D5591C2D5675E241D2A /* App */ = {
+			isa = PBXGroup;
+			children = (
+				9D54464F6EFA1204624FDFD8 /* LatchkeeApp.swift */,
+				E4F0C95B32BAC25657C12598 /* VaultModel.swift */,
+				E7BE11F80D25A09A6AC625DB /* Views */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		E7BE11F80D25A09A6AC625DB /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				91C39EB5178BF89EA93F6D70 /* EntryDetailView.swift */,
+				EDCD33BB86F9C36B3A6C0BF8 /* RootView.swift */,
+				7417CBBE94A18D8ADBEEF3A4 /* UnlockView.swift */,
+				B3E51301434947E9F3D6F8A6 /* VaultSplitView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		33E78BDA493D63BF6FB0EDF9 /* Latchkee */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 37EFC96BFB65C5036C0A0943 /* Build configuration list for PBXNativeTarget "Latchkee" */;
+			buildPhases = (
+				C7DE1ACE38E491AD9DE5F47B /* Sources */,
+				8EF48849655E7406404B7F47 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Latchkee;
+			packageProductDependencies = (
+				3A0C50F8548B9ED28E1D2C85 /* LatchkeeCore */,
+				F4173A0A86CFD85020CF51D4 /* LatchkeeModel */,
+				282D84ECCC14B97E06C34D20 /* LatchkeeSearch */,
+			);
+			productName = Latchkee;
+			productReference = 31353C22B2A88E5DC7C1FE5E /* Latchkee.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		7B2897DF6F5AFB7175571D38 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					33E78BDA493D63BF6FB0EDF9 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 3D45ED7B612DCE85A0D6566D /* Build configuration list for PBXProject "Latchkee" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 2DB99AFB834DAF172FFC9049;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				4ABF7FB4F54496860E34C787 /* XCLocalSwiftPackageReference "." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A37989A9BBD4865212C453B3 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				33E78BDA493D63BF6FB0EDF9 /* Latchkee */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C7DE1ACE38E491AD9DE5F47B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E157E18D91A296DD45A8CE7E /* EntryDetailView.swift in Sources */,
+				44175E0A8EF1D36180847C51 /* LatchkeeApp.swift in Sources */,
+				AF27E10E235EBA362FE9CAF2 /* RootView.swift in Sources */,
+				4909469903A4F703E44EF78B /* UnlockView.swift in Sources */,
+				327D9A50D1E133A2785F071E /* VaultModel.swift in Sources */,
+				F1654141D3EE72E9A3400F00 /* VaultSplitView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		4115F94BE3E035A5D26F2E64 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		4B9D678E1DF0DCCAE542BD12 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Latchkee.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.ram-govi.latchkee";
+				PRODUCT_NAME = Latchkee;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		B4B944833E2D51F5DD58EE64 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Latchkee.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.ram-govi.latchkee";
+				PRODUCT_NAME = Latchkee;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		D860719727E0A740ACE417DD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		37EFC96BFB65C5036C0A0943 /* Build configuration list for PBXNativeTarget "Latchkee" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4B9D678E1DF0DCCAE542BD12 /* Debug */,
+				B4B944833E2D51F5DD58EE64 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		3D45ED7B612DCE85A0D6566D /* Build configuration list for PBXProject "Latchkee" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4115F94BE3E035A5D26F2E64 /* Debug */,
+				D860719727E0A740ACE417DD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		4ABF7FB4F54496860E34C787 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		282D84ECCC14B97E06C34D20 /* LatchkeeSearch */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LatchkeeSearch;
+		};
+		3A0C50F8548B9ED28E1D2C85 /* LatchkeeCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LatchkeeCore;
+		};
+		F4173A0A86CFD85020CF51D4 /* LatchkeeModel */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LatchkeeModel;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 7B2897DF6F5AFB7175571D38 /* Project object */;
+}

@@ -1,0 +1,65 @@
+# Xcode project definition. Regenerate with: xcodegen generate
+name: Latchkee
+options:
+  bundleIdPrefix: io.github.ram-govi
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+packages:
+  Latchkee:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+targets:
+  Latchkee:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+        excludes:
+          - "Info.plist"
+          - "Latchkee.entitlements"
+    dependencies:
+      - package: Latchkee
+        product: LatchkeeCore
+      - package: Latchkee
+        product: LatchkeeModel
+      - package: Latchkee
+        product: LatchkeeSearch
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Latchkee
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "14.0"
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: ""
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: KeePass Database
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.keepass.kdbx]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: org.keepass.kdbx
+            UTTypeDescription: KeePass Database
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [kdbx]
+    entitlements:
+      path: App/Latchkee.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-only: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.ram-govi.latchkee
+        PRODUCT_NAME: Latchkee
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        COMBINE_HIDPI_IMAGES: YES
+        GENERATE_INFOPLIST_FILE: NO
