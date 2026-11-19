@@ -12,6 +12,7 @@ public enum KDBXError: Error, Equatable, Sendable {
     case invalidKDFParameters(String)
     case corruptHeader(String)
     case blockHMACMismatch(index: UInt64)
+    case corruptPayload(String)
     case gzipCRCMismatch
     case malformedXML(line: Int)
 
@@ -41,6 +42,8 @@ public enum KDBXError: Error, Equatable, Sendable {
             "The database file is damaged (header: \(detail))."
         case .blockHMACMismatch:
             "The database file is damaged or was modified (data block check failed)."
+        case .corruptPayload(let detail):
+            "The database file is damaged (data: \(detail))."
         case .gzipCRCMismatch:
             "The database file is damaged (decompression check failed)."
         case .malformedXML(let line):
