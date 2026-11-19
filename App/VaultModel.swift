@@ -14,6 +14,8 @@ import UniformTypeIdentifiers
 final class VaultModel {
     enum State {
         case noDatabase
+        /// The remembered database can't be reached (unmounted share, deleted file).
+        case unavailable(path: String)
         case locked
         case unlocking
         case unlocked(Vault)
@@ -21,6 +23,8 @@ final class VaultModel {
 
     private(set) var state: State = .noDatabase
     private(set) var databaseURL: URL?
+    /// Stable ID from `BookmarkManager`; nil if the bookmark couldn't be created.
+    private(set) var databaseID: UUID?
     private(set) var errorMessage: String?
 
     // Browsing state (only meaningful while unlocked).
@@ -31,6 +35,9 @@ final class VaultModel {
     var searchText = "" { didSet { refreshResults() } }
 
     let pasteboard = PasteboardService()
+    private let bookmarks = BookmarkManager()
+    /// Holds security-scoped access to the open database for as long as it's open.
+    private var scopedDatabase: ScopedDatabaseURL?
     @ObservationIgnored
     private lazy var autoLock = AutoLockService { [weak self] in self?.lock() }
     private var index: SearchIndex?
@@ -46,6 +53,10 @@ final class VaultModel {
         if case .unlocked(let vault) = state { vault } else { nil }
     }
 
+    init() {
+        reopenLastDatabase()
+    }
+
     // MARK: Choosing and unlocking
 
     func chooseDatabase() {
@@ -55,9 +66,51 @@ final class VaultModel {
         panel.message = "Choose a KeePass database"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         lock()
-        databaseURL = url
         errorMessage = nil
-        state = .locked
+        do {
+            let record = try bookmarks.remember(fileURL: url)
+            bookmarks.lastDatabaseID = record.id
+            open(record.id)
+        } catch {
+            // Without a bookmark the panel's grant still covers this session;
+            // the database just won't reopen on the next launch.
+            scopedDatabase = nil
+            databaseID = nil
+            databaseURL = url
+            state = .locked
+        }
+    }
+
+    /// Reopens the database used last, ready to unlock (Phase 2, design item 35).
+    func reopenLastDatabase() {
+        guard let id = bookmarks.lastDatabaseID else { return }
+        open(id)
+    }
+
+    /// Tries the remembered database again, for example after mounting its volume.
+    func retryUnavailable() {
+        reopenLastDatabase()
+    }
+
+    private func open(_ id: UUID) {
+        do {
+            let scoped = try bookmarks.resolve(id)
+            scopedDatabase = scoped
+            databaseID = id
+            databaseURL = scoped.url
+            state = .locked
+        } catch .unavailable(let path) {
+            scopedDatabase = nil
+            databaseID = id
+            databaseURL = URL(fileURLWithPath: path)
+            state = .unavailable(path: path)
+        } catch {
+            bookmarks.forget(id)
+            scopedDatabase = nil
+            databaseID = nil
+            databaseURL = nil
+            state = .noDatabase
+        }
     }
 
     func chooseKeyFile() -> URL? {
@@ -129,6 +182,7 @@ final class VaultModel {
         selectedEntryID = nil
         selectedGroupID = nil
         searchText = ""
+        if case .unavailable = state { return }
         if databaseURL != nil { state = .locked }
     }
 
