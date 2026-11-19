@@ -15,6 +15,7 @@
 		725884FDB3B1B31B1442A6EF /* LatchkeeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3A0C50F8548B9ED28E1D2C85 /* LatchkeeCore */; };
 		8ABED45A987045E43F547276 /* LatchkeeSearch in Frameworks */ = {isa = PBXBuildFile; productRef = 282D84ECCC14B97E06C34D20 /* LatchkeeSearch */; };
 		8ED23CCB1F2E3E523208A4A1 /* KeePassIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = E090302B9C0D3BFF4CF1995E /* KeePassIcon.swift */; };
+		A68169FD258127D5C58553D0 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37539F2CB58C592CC3C910FA /* SettingsView.swift */; };
 		AF27E10E235EBA362FE9CAF2 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDCD33BB86F9C36B3A6C0BF8 /* RootView.swift */; };
 		D9EB81378B758B34E775C594 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 020BF3A607E953C8D48C655E /* Assets.xcassets */; };
 		DF5B955B0167FDB7326D99E0 /* LatchkeeSecurity in Frameworks */ = {isa = PBXBuildFile; productRef = A3F15343C4F65A308F5E6047 /* LatchkeeSecurity */; };
@@ -25,6 +26,7 @@
 /* Begin PBXFileReference section */
 		020BF3A607E953C8D48C655E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		31353C22B2A88E5DC7C1FE5E /* Latchkee.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Latchkee.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		37539F2CB58C592CC3C910FA /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		5144A2A54AABDAF82D51EA1E /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		7417CBBE94A18D8ADBEEF3A4 /* UnlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockView.swift; sourceTree = "<group>"; };
 		91C39EB5178BF89EA93F6D70 /* EntryDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryDetailView.swift; sourceTree = "<group>"; };
@@ -94,6 +96,7 @@
 				91C39EB5178BF89EA93F6D70 /* EntryDetailView.swift */,
 				E090302B9C0D3BFF4CF1995E /* KeePassIcon.swift */,
 				EDCD33BB86F9C36B3A6C0BF8 /* RootView.swift */,
+				37539F2CB58C592CC3C910FA /* SettingsView.swift */,
 				7417CBBE94A18D8ADBEEF3A4 /* UnlockView.swift */,
 				B3E51301434947E9F3D6F8A6 /* VaultSplitView.swift */,
 			);
@@ -183,6 +186,7 @@
 				8ED23CCB1F2E3E523208A4A1 /* KeePassIcon.swift in Sources */,
 				44175E0A8EF1D36180847C51 /* LatchkeeApp.swift in Sources */,
 				AF27E10E235EBA362FE9CAF2 /* RootView.swift in Sources */,
+				A68169FD258127D5C58553D0 /* SettingsView.swift in Sources */,
 				4909469903A4F703E44EF78B /* UnlockView.swift in Sources */,
 				327D9A50D1E133A2785F071E /* VaultModel.swift in Sources */,
 				F1654141D3EE72E9A3400F00 /* VaultSplitView.swift in Sources */,

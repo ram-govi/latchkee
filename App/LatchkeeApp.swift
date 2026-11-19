@@ -34,5 +34,9 @@ struct LatchkeeApp: App {
                     .disabled(!model.isUnlocked)
             }
         }
+
+        Settings {
+            SettingsView()
+        }
     }
 }

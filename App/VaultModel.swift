@@ -31,6 +31,8 @@ final class VaultModel {
     var searchText = "" { didSet { refreshResults() } }
 
     let pasteboard = PasteboardService()
+    @ObservationIgnored
+    private lazy var autoLock = AutoLockService { [weak self] in self?.lock() }
     private var index: SearchIndex?
     private var entryIDsByGroup: [UUID: Set<UUID>] = [:]
     private var unlockTask: Task<Void, Never>?
@@ -107,6 +109,7 @@ final class VaultModel {
         selectedEntryID = nil
         searchText = ""
         state = .unlocked(vault)
+        autoLock.start()
         refreshResults()
     }
 
@@ -114,6 +117,7 @@ final class VaultModel {
 
     /// Drops the vault, the search index, and all derived lists (CUJ 4, Phase 1 part).
     func lock() {
+        autoLock.stop()
         pasteboard.clearIfOurs()
         unlockTask?.cancel()
         searchTask?.cancel()
