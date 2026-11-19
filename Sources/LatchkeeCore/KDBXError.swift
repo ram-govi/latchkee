@@ -20,6 +20,8 @@ public enum KDBXError: Error, Equatable, Sendable {
     /// A value holds a control character XML 1.0 can't represent; saving it
     /// would produce a file no KeePass client can read.
     case unwritableCharacter(element: String)
+    /// The system random number generator failed; nothing was written.
+    case randomGenerationFailed
 
     static let twofishUUID = UUID(uuidString: "AD68F29F-576F-4BB9-A36A-D47AF965346C")!
 
@@ -57,6 +59,8 @@ public enum KDBXError: Error, Equatable, Sendable {
             "The database file is damaged (decompression check failed)."
         case .malformedXML(let line):
             "The database contents are damaged (XML error near line \(line))."
+        case .randomGenerationFailed:
+            "The database could not be saved because the system's random number generator failed. Try again."
         case .unwritableCharacter(let element):
             "A \(element) value contains an invisible control character that can't be saved. Remove it and save again."
         }
