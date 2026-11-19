@@ -8,7 +8,7 @@ import Testing
 enum SyntheticVault {
     static let innerKey = [UInt8](repeating: 0x3C, count: 64)
 
-    static func make(_ xml: String, binaries: [[UInt8]] = []) throws -> Vault {
+    static func make(_ xml: String, binaries: [[UInt8]] = [], minorVersion: UInt16 = 1) throws -> Vault {
         var stream = try InnerStream(cipher: .chaCha20, key: innerKey)
         var text = xml
         while let range = text.range(of: #"\{\{P:([^}]*)\}\}"#, options: .regularExpression) {
@@ -22,16 +22,18 @@ enum SyntheticVault {
         innerBytes += [0] + Int32(0).littleEndianBytes
         let inner = try InnerHeader(parsing: innerBytes)
         let root = try KDBX4XMLParser.parse(Array(text.utf8), from: 0, innerHeader: inner)
-        let header = try KDBX4Header(parsing: HeaderBytes.minimal)
+        let header = try KDBX4Header(parsing: HeaderBytes.make(minor: minorVersion))
         return Vault(document: KDBX4Document(header: header, innerHeader: inner, root: root))
     }
 }
 
 /// A valid minimal KDBX 4 header so a `KDBX4Document` can be built in tests.
 enum HeaderBytes {
-    static let minimal: [UInt8] = {
+    static let minimal = make(minor: 1)
+
+    static func make(minor: UInt16) -> [UInt8] {
         var out = UInt32(0x9AA2_D903).littleEndianBytes + UInt32(0xB54B_FB67).littleEndianBytes
-            + UInt16(1).littleEndianBytes + UInt16(4).littleEndianBytes
+            + minor.littleEndianBytes + UInt16(4).littleEndianBytes
         func field(_ id: UInt8, _ value: [UInt8]) { out += [id] + UInt32(value.count).littleEndianBytes + value }
         let kdf = VariantDictionary(entries: [
             .init(key: "$UUID", value: .bytes(KDFParameters.aesKDFUUID.bytes)),
@@ -45,7 +47,7 @@ enum HeaderBytes {
         field(11, kdf.serialize())
         field(0, [])
         return out + Array(SHA256.hash(data: out)) + [UInt8](repeating: 0, count: 32)
-    }()
+    }
 }
 
 @Suite("Model views")

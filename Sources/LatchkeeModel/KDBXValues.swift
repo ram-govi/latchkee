@@ -17,12 +17,25 @@ enum KDBXValues {
         return try? Date(text, strategy: .iso8601)
     }
 
+    static let zeroUUID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+
     /// KDBX UUIDs are base64 of 16 bytes.
     static func uuid(_ text: String?) -> UUID? {
         guard let text, let data = Data(base64Encoded: text), data.count == 16 else { return nil }
         let b = [UInt8](data)
         return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
                            b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
+    }
+
+    /// KDBX 4 time text: base64 of Int64 LE seconds since 0001-01-01 UTC.
+    /// Fractions of a second are dropped, as KeePass does.
+    static func encode(_ date: Date) -> String {
+        let seconds = Int64(date.timeIntervalSince1970.rounded(.down)) + secondsFromYear1To1970
+        return withUnsafeBytes(of: seconds.littleEndian) { Data($0).base64EncodedString() }
+    }
+
+    static func encode(_ uuid: UUID) -> String {
+        withUnsafeBytes(of: uuid.uuid) { Data($0).base64EncodedString() }
     }
 
     static func bool(_ text: String?) -> Bool? {

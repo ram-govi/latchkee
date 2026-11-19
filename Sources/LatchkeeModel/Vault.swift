@@ -18,10 +18,13 @@ public struct Vault: Sendable {
     public var historyMaxItems: Int? { KDBXValues.int(meta?.child(named: "HistoryMaxItems")?.text) }
     public var historyMaxSize: Int? { KDBXValues.int(meta?.child(named: "HistoryMaxSize")?.text) }
 
-    /// The recycle bin group's UUID, if the recycle bin is enabled.
+    /// The recycle bin group's UUID, if the recycle bin is enabled and named.
+    /// KeePass writes the all-zero UUID when no bin exists yet.
     public var recycleBinID: UUID? {
-        guard KDBXValues.bool(meta?.child(named: "RecycleBinEnabled")?.text) ?? false else { return nil }
-        return KDBXValues.uuid(meta?.child(named: "RecycleBinUUID")?.text)
+        guard KDBXValues.bool(meta?.child(named: "RecycleBinEnabled")?.text) ?? false,
+              let id = KDBXValues.uuid(meta?.child(named: "RecycleBinUUID")?.text),
+              id != KDBXValues.zeroUUID else { return nil }
+        return id
     }
 
     /// The single top-level group under `<Root>`.
