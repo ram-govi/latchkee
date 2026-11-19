@@ -71,6 +71,14 @@ final class VaultModel {
     private var key: CompositeKey?
     /// The file as loaded or last saved; Save refuses if it changed (CUJ 5).
     private(set) var fingerprint: FileFingerprint?
+    /// Watches the open file for changes by other apps or computers (CUJ 5).
+    private var monitor: FileChangeMonitor?
+    /// The file on disk no longer matches what's loaded.
+    private(set) var hasExternalChange = false
+    /// Shown when the file changed on disk while there are unsaved edits.
+    var showsConflictSheet = false
+    /// Set by editing (next step); decides between the banner and the sheet.
+    var hasUnsavedChanges = false
     @ObservationIgnored
     private lazy var autoLock = AutoLockService { [weak self] in self?.lock() }
     private var index: SearchIndex?
@@ -221,7 +229,9 @@ final class VaultModel {
                 try Task.checkCancellation()
                 if enrollTouchID { saveTouchIDKey(key) }
                 self.key = key
-                fingerprint = FileFingerprint(data: data, url: databaseURL)
+                let fingerprint = FileFingerprint(data: data, url: databaseURL)
+                self.fingerprint = fingerprint
+                startMonitoring(databaseURL, fingerprint)
                 await install(Vault(document: document))
             } catch let error as KeychainError {
                 let fallback = BiometricService.fallback(for: error)
@@ -298,6 +308,11 @@ final class VaultModel {
         index = nil
         key = nil
         fingerprint = nil
+        monitor?.stop()
+        monitor = nil
+        hasExternalChange = false
+        showsConflictSheet = false
+        hasUnsavedChanges = false
         groups = []
         results = []
         entryIDsByGroup = [:]
@@ -319,10 +334,19 @@ final class VaultModel {
         let data = try await KDBX4Writer.serialize(document, key: key)
         let backupKey = databaseID?.uuidString ?? databaseURL.lastPathComponent
         let persistence = persistence
-        let saved = try await Task.detached {
-            try persistence.save(data, to: databaseURL, expected: fingerprint, backupKey: backupKey)
-        }.value
+        let saved: FileFingerprint
+        do {
+            saved = try await Task.detached {
+                try persistence.save(data, to: databaseURL, expected: fingerprint, backupKey: backupKey)
+            }.value
+        } catch SaveError.changedOnDisk {
+            externalChangeDetected()
+            throw SaveError.changedOnDisk
+        }
         self.fingerprint = saved
+        monitor?.update(saved)
+        hasExternalChange = false
+        hasUnsavedChanges = false
         if let scopedDatabase {
             // The swap made a new file; a bookmark to the old one would go stale (step 8).
             do {
@@ -332,6 +356,82 @@ final class VaultModel {
             }
         }
         await install(Vault(document: document), keepingSelection: true)
+    }
+
+    // MARK: Outside changes
+
+    private func startMonitoring(_ url: URL, _ fingerprint: FileFingerprint) {
+        monitor?.stop()
+        monitor = FileChangeMonitor(url: url, fingerprint: fingerprint) { [weak self] in
+            self?.externalChangeDetected()
+        }
+    }
+
+    /// No unsaved edits: show the banner. Unsaved edits: block with the
+    /// conflict sheet, so nothing overwrites the other change (CUJ 5).
+    private func externalChangeDetected() {
+        guard isUnlocked else { return }
+        hasExternalChange = true
+        if hasUnsavedChanges { showsConflictSheet = true }
+    }
+
+    func clearError() {
+        errorMessage = nil
+    }
+
+    /// Hides the banner. Saving still refuses, and shows it again, until the
+    /// database is reloaded.
+    func dismissExternalChange() {
+        hasExternalChange = false
+    }
+
+    /// Reads the file again with the key already in memory, discarding unsaved
+    /// edits. If the key no longer opens it (the password was changed
+    /// elsewhere), the database locks so the user can enter the new one.
+    func reloadFromDisk() async {
+        guard isUnlocked, let key, let databaseURL else { return }
+        showsConflictSheet = false
+        do {
+            let data = try await Task.detached { try Self.read(databaseURL) }.value
+            let document = try await KDBX4Reader.open(data: data, key: key)
+            let fingerprint = FileFingerprint(data: data, url: databaseURL)
+            self.fingerprint = fingerprint
+            monitor?.acknowledge(fingerprint)
+            hasExternalChange = false
+            hasUnsavedChanges = false
+            await install(Vault(document: document), keepingSelection: true)
+        } catch let error as KDBXError where error == .wrongCredentials {
+            lock()
+            errorMessage = "The database's password was changed elsewhere. Enter the new password to open it."
+        } catch let error as KDBXError {
+            errorMessage = error.userMessage
+        } catch {
+            errorMessage = "The file could not be read (\(error.localizedDescription))."
+        }
+    }
+
+    /// Writes the loaded database to a new file the user picks, leaving the
+    /// changed original alone (CUJ 5, Decision 5's fallback).
+    func saveCopy() async {
+        guard let vault, let key else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "kdbx") ?? .data]
+        let name = databaseURL?.deletingPathExtension().lastPathComponent ?? "Database"
+        panel.nameFieldStringValue = "\(name) (Copy).kdbx"
+        panel.message = "Save a copy of the database as it is open in Latchkee."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        showsConflictSheet = false
+        do {
+            let data = try await KDBX4Writer.serialize(vault.document, key: key)
+            let persistence = persistence
+            try await Task.detached { try persistence.saveCopy(data, to: url) }.value
+        } catch let error as SaveError {
+            errorMessage = error.userMessage
+        } catch let error as KDBXError {
+            errorMessage = error.userMessage
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     // MARK: Copying

@@ -18,6 +18,7 @@
 		8CB29ED5D35312E0F189AEE7 /* CommandBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C39446E67B6316993968087F /* CommandBarController.swift */; };
 		8ED23CCB1F2E3E523208A4A1 /* KeePassIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = E090302B9C0D3BFF4CF1995E /* KeePassIcon.swift */; };
 		9FA0BECA5CC7BE50BD6986E6 /* TouchIDEnrollment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 413547BCA52B537EC9FE602F /* TouchIDEnrollment.swift */; };
+		A57AC682B44ACA2505A82B81 /* ExternalChangeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18A55A437BBADA5ED770057B /* ExternalChangeViews.swift */; };
 		A68169FD258127D5C58553D0 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37539F2CB58C592CC3C910FA /* SettingsView.swift */; };
 		AF27E10E235EBA362FE9CAF2 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDCD33BB86F9C36B3A6C0BF8 /* RootView.swift */; };
 		D9EB81378B758B34E775C594 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 020BF3A607E953C8D48C655E /* Assets.xcassets */; };
@@ -28,6 +29,7 @@
 
 /* Begin PBXFileReference section */
 		020BF3A607E953C8D48C655E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		18A55A437BBADA5ED770057B /* ExternalChangeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalChangeViews.swift; sourceTree = "<group>"; };
 		31353C22B2A88E5DC7C1FE5E /* Latchkee.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Latchkee.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		35965718D268DC8B2655E009 /* CommandBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandBarView.swift; sourceTree = "<group>"; };
 		37539F2CB58C592CC3C910FA /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -111,6 +113,7 @@
 			isa = PBXGroup;
 			children = (
 				91C39EB5178BF89EA93F6D70 /* EntryDetailView.swift */,
+				18A55A437BBADA5ED770057B /* ExternalChangeViews.swift */,
 				E090302B9C0D3BFF4CF1995E /* KeePassIcon.swift */,
 				EDCD33BB86F9C36B3A6C0BF8 /* RootView.swift */,
 				37539F2CB58C592CC3C910FA /* SettingsView.swift */,
@@ -203,6 +206,7 @@
 				8CB29ED5D35312E0F189AEE7 /* CommandBarController.swift in Sources */,
 				24C077A7615F0D8F562064F9 /* CommandBarView.swift in Sources */,
 				E157E18D91A296DD45A8CE7E /* EntryDetailView.swift in Sources */,
+				A57AC682B44ACA2505A82B81 /* ExternalChangeViews.swift in Sources */,
 				8ED23CCB1F2E3E523208A4A1 /* KeePassIcon.swift in Sources */,
 				44175E0A8EF1D36180847C51 /* LatchkeeApp.swift in Sources */,
 				AF27E10E235EBA362FE9CAF2 /* RootView.swift in Sources */,
