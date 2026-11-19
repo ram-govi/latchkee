@@ -4,6 +4,8 @@ import Foundation
 /// and say what the user can do (design item 11, Decision 11, Non-Goal 2).
 public enum KDBXError: Error, Equatable, Sendable {
     case wrongCredentials
+    case invalidKeyFile(String)
+    case cancelled
     case notKeePassFile
     case legacyKDB
     case unsupportedVersion(major: UInt16, minor: UInt16)
@@ -22,6 +24,10 @@ public enum KDBXError: Error, Equatable, Sendable {
         switch self {
         case .wrongCredentials:
             "The master password or key file is wrong."
+        case .invalidKeyFile(let detail):
+            "The key file can't be used (\(detail))."
+        case .cancelled:
+            "Unlocking was cancelled."
         case .notKeePassFile:
             "This is not a KeePass database file."
         case .legacyKDB:
