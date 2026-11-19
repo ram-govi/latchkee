@@ -3,6 +3,7 @@ import Foundation
 import LatchkeeCore
 import LatchkeeModel
 import LatchkeeSearch
+import LatchkeeSecurity
 import Observation
 import UniformTypeIdentifiers
 
@@ -29,6 +30,7 @@ final class VaultModel {
     var selectedEntryID: UUID?
     var searchText = "" { didSet { refreshResults() } }
 
+    let pasteboard = PasteboardService()
     private var index: SearchIndex?
     private var entryIDsByGroup: [UUID: Set<UUID>] = [:]
     private var unlockTask: Task<Void, Never>?
@@ -112,6 +114,7 @@ final class VaultModel {
 
     /// Drops the vault, the search index, and all derived lists (CUJ 4, Phase 1 part).
     func lock() {
+        pasteboard.clearIfOurs()
         unlockTask?.cancel()
         searchTask?.cancel()
         if let index { Task { await index.clear() } }
@@ -123,6 +126,27 @@ final class VaultModel {
         selectedGroupID = nil
         searchText = ""
         if databaseURL != nil { state = .locked }
+    }
+
+    // MARK: Copying
+
+    var selectedEntry: Entry? {
+        selectedEntryID.flatMap { vault?.entry(id: $0) }
+    }
+
+    var canCopyUserName: Bool { selectedEntry.map { !$0.userName.isEmpty } ?? false }
+    var canCopyPassword: Bool { (selectedEntry?.password?.count ?? 0) > 0 }
+
+    /// Copy Username (⌘B): plain text, not concealed.
+    func copyUserName() {
+        guard let entry = selectedEntry, !entry.userName.isEmpty else { return }
+        pasteboard.copyPlain(entry.userName)
+    }
+
+    /// Copy Password (⇧⌘C): concealed, this Mac only, cleared after 30 seconds.
+    func copyPassword() {
+        guard let secret = selectedEntry?.password, secret.count > 0 else { return }
+        pasteboard.copySecret(secret)
     }
 
     // MARK: Searching

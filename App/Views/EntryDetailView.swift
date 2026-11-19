@@ -4,10 +4,11 @@ import LatchkeeModel
 import SwiftUI
 
 /// Read-only entry details. Secrets stay in `SecureBytes` and become a `String`
-/// only while "Reveal" is on (design item 40). Copying secrets to the clipboard
-/// arrives with the concealed pasteboard service in Phase 2.
+/// only while "Reveal" is on (design item 40). Copies go through
+/// `PasteboardService`: secrets are concealed and cleared after 30 seconds.
 struct EntryDetailView: View {
     let entry: Entry
+    @Environment(VaultModel.self) private var model
 
     private var header: some View {
         HStack(spacing: 14) {
@@ -98,8 +99,7 @@ struct EntryDetailView: View {
                     Text(value).textSelection(.enabled)
                     if copyable {
                         Button {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(value, forType: .string)
+                            model.pasteboard.copyPlain(value)
                         } label: { Image(systemName: "doc.on.doc") }
                             .buttonStyle(.borderless)
                             .help("Copy \(label.lowercased())")
@@ -115,6 +115,7 @@ struct EntryDetailView: View {
 private struct SecretRow: View {
     let label: String
     let secret: SecureBytes?
+    @Environment(VaultModel.self) private var model
     @State private var revealed: String?
 
     var body: some View {
@@ -128,6 +129,11 @@ private struct SecretRow: View {
                         revealed = revealed == nil ? String(decoding: secret.unsafeCopy(), as: UTF8.self) : nil
                     }
                     .buttonStyle(.borderless)
+                    Button {
+                        model.pasteboard.copySecret(secret)
+                    } label: { Image(systemName: "doc.on.doc") }
+                        .buttonStyle(.borderless)
+                        .help("Copy \(label.lowercased()); clears in 30 seconds")
                 }
             }
             .onDisappear { revealed = nil }

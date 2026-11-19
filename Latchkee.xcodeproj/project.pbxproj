@@ -17,6 +17,7 @@
 		8ED23CCB1F2E3E523208A4A1 /* KeePassIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = E090302B9C0D3BFF4CF1995E /* KeePassIcon.swift */; };
 		AF27E10E235EBA362FE9CAF2 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDCD33BB86F9C36B3A6C0BF8 /* RootView.swift */; };
 		D9EB81378B758B34E775C594 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 020BF3A607E953C8D48C655E /* Assets.xcassets */; };
+		DF5B955B0167FDB7326D99E0 /* LatchkeeSecurity in Frameworks */ = {isa = PBXBuildFile; productRef = A3F15343C4F65A308F5E6047 /* LatchkeeSecurity */; };
 		E157E18D91A296DD45A8CE7E /* EntryDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91C39EB5178BF89EA93F6D70 /* EntryDetailView.swift */; };
 		F1654141D3EE72E9A3400F00 /* VaultSplitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3E51301434947E9F3D6F8A6 /* VaultSplitView.swift */; };
 /* End PBXBuildFile section */
@@ -43,6 +44,7 @@
 				725884FDB3B1B31B1442A6EF /* LatchkeeCore in Frameworks */,
 				4101FD8D5734BDD5B2343CD3 /* LatchkeeModel in Frameworks */,
 				8ABED45A987045E43F547276 /* LatchkeeSearch in Frameworks */,
+				DF5B955B0167FDB7326D99E0 /* LatchkeeSecurity in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -118,6 +120,7 @@
 				3A0C50F8548B9ED28E1D2C85 /* LatchkeeCore */,
 				F4173A0A86CFD85020CF51D4 /* LatchkeeModel */,
 				282D84ECCC14B97E06C34D20 /* LatchkeeSearch */,
+				A3F15343C4F65A308F5E6047 /* LatchkeeSecurity */,
 			);
 			productName = Latchkee;
 			productReference = 31353C22B2A88E5DC7C1FE5E /* Latchkee.app */;
@@ -392,6 +395,10 @@
 		3A0C50F8548B9ED28E1D2C85 /* LatchkeeCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = LatchkeeCore;
+		};
+		A3F15343C4F65A308F5E6047 /* LatchkeeSecurity */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LatchkeeSecurity;
 		};
 		F4173A0A86CFD85020CF51D4 /* LatchkeeModel */ = {
 			isa = XCSwiftPackageProductDependency;
