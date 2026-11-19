@@ -35,6 +35,10 @@ let package = Package(
             dependencies: ["LatchkeeModel", "LatchkeeCore"]
         ),
         .testTarget(
+            name: "LatchkeeSecurityTests",
+            dependencies: ["LatchkeeSecurity", "LatchkeeCore"]
+        ),
+        .testTarget(
             name: "LatchkeeSearchTests",
             dependencies: ["LatchkeeSearch", "LatchkeeModel", "LatchkeeCore"]
         ),

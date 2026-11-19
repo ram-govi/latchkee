@@ -33,6 +33,8 @@ targets:
         product: LatchkeeModel
       - package: Latchkee
         product: LatchkeeSearch
+      - package: Latchkee
+        product: LatchkeeSecurity
     info:
       path: App/Info.plist
       properties:
