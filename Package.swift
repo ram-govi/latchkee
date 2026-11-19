@@ -34,6 +34,10 @@ let package = Package(
             name: "LatchkeeModelTests",
             dependencies: ["LatchkeeModel", "LatchkeeCore"]
         ),
+        .testTarget(
+            name: "LatchkeeSearchTests",
+            dependencies: ["LatchkeeSearch", "LatchkeeModel", "LatchkeeCore"]
+        ),
     ],
     swiftLanguageModes: [.v6]
 )
