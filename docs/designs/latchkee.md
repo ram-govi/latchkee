@@ -2,7 +2,7 @@
 
 *   **Author:** EGM Draft
 *   **Status:** Proposed
-*   **Date:** 2026-11-19
+*   **Date:** 2026-11-19 (Phase 4 added 2026-11-20)
 
 --------------------------------------------------------------------------------
 
@@ -39,7 +39,11 @@ This project delivers a focused, open-source, single-purpose macOS utility that 
 
 ## Open Questions
 
-*   None open.
+Phases 1–3 have none open. Phase 4:
+
+*   **Question 1 (Audience for the first signed build):** Is the Phase 4.5 build for the owner only, or a public download? A public release adds the Decision 12 name check, a license, a README written for strangers, and a place to host the DMG (GitHub Releases). Proposed: owner only first; going public is a separate decision.
+*   **Question 2 (Large attachments):** Decision 14 warns when one attachment is over 10 MB and sets no hard limit. Is 10 MB the right warning point?
+*   **Question 3 (Order):** Phase 4.5 (signing and notarization) depends on nothing else in Phase 4. Should it move first, so the owner runs a notarized build while 4.1–4.4 are built?
 
 ## Resolved Technical Decisions & Phasing
 
@@ -53,6 +57,7 @@ This project delivers a focused, open-source, single-purpose macOS utility that 
     *   **Phase 1 (Read-Only MVP):** KDBX4 binary header parsing, HMAC block stream verification, inner header parsing, Argon2/AES-KDF/AES/ChaCha20 decryption, gzip decompression via `libz`, offline XML parsing, in-memory fuzzy search, and single-surface 3-pane SwiftUI list/inspector.
     *   **Phase 2 (Platform Integration):** Touch ID enrollment via Keychain (`BiometryCurrentSet`) with single-prompt `LAContext` reuse, Security-Scoped Bookmarks, Carbon global hotkey, floating command bar, auto-lock on idle/sleep, and pasteboard concealment with `currentHostOnly` and `changeCount` auto-clear.
     *   **Phase 3 (Mutations & Persistence):** Entry editing on the kept XML node tree (retaining unknown nodes, `History`, custom icons), per-save cryptographic randomness, password generation, atomic saving through the system item-replacement folder, and local backup snapshotting in `Application Support`.
+    *   **Phase 4 (Completion & Release):** Meet the release gates Phases 1–3 promised but did not reach (missing fixtures, mutation fuzzing, memory measurement, inner stream key in `SecureBytes`); edit custom fields, groups, and attachments; then a Developer ID–signed, notarized DMG.
 *   **Decision 5 (Saving Inside the Sandbox):** A bookmark to a user-selected file does not allow creating files next to it. The app writes the new database into a temporary folder the system provides on the same volume (`FileManager.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: databaseURL, create: true)`), then swaps it in with `replaceItemAt` inside a coordinated write. Because the swap gives the file a new identity on disk, the app re-creates the Security-Scoped Bookmark after every save. If the temporary folder is on a different volume than the database (possible with some File Provider cloud folders), the swap would not be atomic, so the app refuses the save and offers "Save as copy" through `NSSavePanel`.
 *   **Decision 6 (XML Node Tree as the Saved Copy):** `Foundation.XMLParser` reports elements as events and builds no tree, so the parser builds a small node tree itself (element name, attributes in original order, children in original order, text). Protected values (`Protected="True"`) are stored in the tree as handles to `SecureBytes`, never as text. This tree is the copy written back on save. `Vault`, `Group`, and `Entry` are read-only views over the tree; edits change tree nodes. A matching `XMLTreeWriter` serializes the tree, re-encrypting protected values in document order with the new inner stream key.
 *   **Decision 7 (Touch ID Only):** The Keychain item uses the access rule `.biometryCurrentSet` only. Apple Watch and the Mac login password are not accepted, so adding or removing a fingerprint always invalidates quick unlock. Macs without Touch ID use the master password.
@@ -61,6 +66,11 @@ This project delivers a focused, open-source, single-purpose macOS utility that 
 *   **Decision 10 (Distribution):** Direct download only, signed with Developer ID and notarized; personal use first. The Mac App Store is not targeted. Touch ID storage needs the `keychain-access-groups` entitlement, which needs a provisioning profile; the owner already has an Apple Developer Program membership, so Developer ID signing, notarization, and a Developer ID provisioning profile with `keychain-access-groups` are available from the first build. No fallback build without Touch ID is needed.
 *   **Decision 11 (KDBX 3.1 Files):** Rejected with an actionable message; KDBX 3.1 parsing is not planned. Message: "This database uses the older KDBX 3.1 format. Make a backup, then convert it to KDBX 4 in KeePassXC or KeePass 2.x (choose Argon2 as the key derivation function in the database security settings) and open it again. Before converting, check that every other app you use with this database supports KDBX 4." The message names no menu paths, because those change between client versions.
 *   **Decision 12 (Name):** The project is named **Latchkee**, avoiding the clash with the existing Objective-C MacPass app and the Apple "Mac" trademark. It does not say "KeePass", so the tagline and README state "KeePass (KDBX 4) client for macOS". Bundle identifier `<reverse-domain>.latchkee`; module prefix `Latchkee`. Before the first public release, check GitHub and the web for existing apps named Latchkee.
+*   **Decision 13 (Attachment Pool Rebuilt at Save, Phase 4):** Edits never renumber the inner-header pool in place. Adding a file appends its bytes to the pool, or reuses an existing pool item with the same SHA-256, and writes `<Binary><Key>name</Key><Value Ref="n"/></Binary>` into the entry. Removing an attachment removes only the entry's reference. History versions keep their own references, so removed bytes stay in the file while any History version still points to them. At save, if the pool or any reference changed in this session, the writer compacts: it walks the tree in document order (entries, then each entry's History), keeps the pool items that are referenced in first-use order, merges identical items, rewrites every `Ref`, and drops unreferenced items, as KeePass 2.x and KeePassXC do. If nothing about attachments changed, the pool is written unchanged as in Phase 3, so Goal 8 still holds byte for byte. New pool items use the protection flag observed in the KeePassXC attachment fixture (recorded in `Fixtures/README.md`).
+*   **Decision 14 (Attachments Leave Only Through a Save Panel, Phase 4):** Attachments are added with `NSOpenPanel` or by dropping a file on the editor, and leave the app only through Export… (`NSSavePanel`). There is no Open, Quick Look, or drag-out: each would write the decrypted file to a temporary folder the user cannot see or clean up. Adding a file over 10 MB shows a warning, because the whole database is held in memory, rewritten on every save, and uploaded again by sync clients; there is no hard limit (Open Question 2). Attachment bytes live in ordinary memory: they are released on lock but, like unprotected fields, cannot be wiped (see CUJ 4).
+*   **Decision 15 (Group Edits, Phase 4):** New Group, rename, notes, and icon edit the group node and set `Times/LastModificationTime`; groups have no History in KDBX. Moving a group or entry by drag sets `LocationChanged` and, in KDBX 4.1, `PreviousParentGroup`. A group cannot move into itself or a descendant, the root group cannot move or be deleted, and the Recycle Bin cannot move. Deleting a group moves it with everything in it to the Recycle Bin; deleting it inside the bin, or when the bin is off, removes it and adds a `DeletedObjects` record for the group and for every group and entry under it, so other clients drop them on merge. Empty Recycle Bin is the same permanent delete for each child of the bin and asks first.
+*   **Decision 16 (Custom Fields, Phase 4):** The entry editor gains a Fields section: add, rename, change, remove, and mark as protected (`Protected="True"`, stored as `SecureBytes`). Names must be non-empty, unique in the entry, and not one of the five standard names (`Title`, `UserName`, `Password`, `URL`, `Notes`). Renaming keeps the field's position. Field changes go through the same History snapshot as any other entry edit.
+*   **Decision 17 (Release Build, Phase 4):** Debug keeps Automatic signing with the Apple Development certificate. The Release configuration signs manually with the Developer ID Application certificate and a Developer ID provisioning profile that carries `keychain-access-groups` (Decision 10). `scripts/release.sh` archives, exports, builds a DMG with `hdiutil`, submits it with `xcrun notarytool submit --keychain-profile … --wait`, and staples the ticket. It runs on the owner's Mac only: signing identities and notary credentials never go into CI or the repository. The version comes from the git tag (`vX.Y.Z` → `MARKETING_VERSION`; build number = commit count). There is no updater (Non-Goal 4); new versions are downloaded by hand.
 
 ## Critical User Journeys (CUJs)
 
@@ -100,6 +110,16 @@ This project delivers a focused, open-source, single-purpose macOS utility that 
 *   **Then**:
     *   If no local edits are pending: `NSFilePresenter.presentedItemDidChange()` presents an in-app banner: *"Database updated externally. Reload now?"*.
     *   If unsaved local edits exist: The application blocks automatic overwrite and displays a conflict sheet offering *"Reload from disk (discard unsaved edits)"* or *"Save as copy"*.
+
+### CUJ 6: Attach and Export a File (Phase 4)
+*   **Given**: An unlocked database and an entry open in the editor.
+*   **When**: The user drops a PDF on the Attachments section (or clicks Add File…), clicks Done, and saves with `⌘S`. Later they select the attachment and click Export….
+*   **Then**: The entry lists the file with its size; the saved database opens in KeePassXC with the same file, byte for byte (Decision 13). Export writes the file only where the user chose in the save panel; nothing is written to a temporary folder (Decision 14). Removing the attachment later keeps it in the entry's previous version in History.
+
+### CUJ 7: Reorganize Groups (Phase 4)
+*   **Given**: An unlocked database.
+*   **When**: The user creates a group "Banking" from the sidebar, drags three entries and a subgroup into it, deletes an old group, and later empties the Recycle Bin.
+*   **Then**: Each move records where the item came from (Decision 15); the deleted group and everything in it appear in the Recycle Bin until it is emptied; emptying asks first, then records every removed group and entry in `DeletedObjects`. KeePassXC shows the same tree after saving.
 
 --------------------------------------------------------------------------------
 
@@ -370,6 +390,12 @@ Phases run in order; each ends with its tests passing.
 *   **Phase 1 (read-only)**: header, KDF, decryption, gzip, inner header, XML node tree, model views, search, split view, unlock with master password and keyfile.
 *   **Phase 2 (platform)**: Touch ID, bookmarks, clipboard service, auto-lock, global hotkey, command bar.
 *   **Phase 3 (editing and saving)**: tree edits, History, password generator, KDBX4 writer, both save paths, backups, outside-change check.
+*   **Phase 4 (completion and release)**, one pull request per step, in this order:
+    *   **4.1 Release gates**: the inner stream key moves into `SecureBytes`; the missing fixtures from item 43; the mutation fuzz harness from item 45; a coverage report in CI; the 5,000-entry memory measurement. Done first because 4.4 changes the attachment pool, and its tests need the attachment fixture and the fuzz harness.
+    *   **4.2 Custom fields** (Decision 16).
+    *   **4.3 Groups** (Decision 15, CUJ 7).
+    *   **4.4 Attachments** (Decisions 13 and 14, CUJ 6).
+    *   **4.5 Signed release** (Decision 17). Depends on nothing above; see Open Question 3.
 
 Mechanical choices made here (no owner decision needed): names follow Decision 12; tests use Swift Testing (`import Testing`); app sources live in `App/` because the app is an Xcode target, not an SPM target. KDBX 3.1 files are rejected with the Decision 11 message. Signing follows Decision 10 (Developer ID, notarized).
 
@@ -575,6 +601,52 @@ Mechanical choices made here (no owner decision needed): names follow Decision 1
 *   **Type / Scope**: Unit tests.
 *   **Proposed Changes**: History copy and trimming, `DeletedObjects`, `PreviousParentGroup`; pasteboard types, `changeCount` rule, clear on lock; search ranking and the 5 ms / 5,000-entry benchmark.
 
+#### Phase 4
+
+##### 47. `Sources/LatchkeeCore/InnerHeader.swift`, `KDBX4Reader.swift`, `KDBX4Writer.swift` (Modify, 4.1 and 4.4)
+*   **Type / Scope**: Key handling and attachment pool.
+*   **Proposed Changes**: 4.1: `streamKey` becomes `SecureBytes`, as item 21 intended (it is still `[UInt8]`). 4.4: `KDBX4Document.innerHeader` becomes mutable; `InnerHeader.addBinary(_:flags:) -> Int` reuses an item with the same SHA-256; `KDBX4Writer` runs the Decision 13 compaction when the document is marked as having attachment changes, and otherwise writes the pool unchanged.
+
+##### 48. `Tests/LatchkeeCoreTests/Fixtures/` (Modify, 4.1)
+*   **Type / Scope**: Test databases.
+*   **Proposed Changes**: Add what item 43 lists but is still missing. Only `kxc-argon2d-aes.kdbx` and the KDBX 3.1 file exist today. Fixtures made with `keepassxc-cli`: Argon2id + ChaCha20, AES-KDF, and one database with attachments (including one shared by two entries and one referenced only from History), custom icons, custom fields, and History. The owner makes the files from KeePass 2.x, Strongbox, and KeePassium, plus the Twofish and `.kdb` files, because those need the other apps. Each file goes in `Fixtures/README.md`.
+
+##### 49. `Tests/LatchkeeCoreTests/MutationFuzzTests.swift` and `.github/workflows/ci.yml` (Create / Modify, 4.1)
+*   **Type / Scope**: Fuzzing and coverage.
+*   **Proposed Changes**: The item 45 harness, run with 10,000 iterations on every pull request. A scheduled nightly CI workflow runs 1,000,000 iterations, chosen with an environment variable, because SwiftPM has no separate fuzz scheme. CI runs `swift test --enable-code-coverage` and fails below 85% line coverage for `LatchkeeCore` and `LatchkeeSecurity`. Memory: `MemoryFootprintTests` (opt-in, `LATCHKEE_MEMORY_TEST=1`) unlocks a generated 5,000-entry database and reads `phys_footprint` from `task_info`. The result is recorded in this document, and over 50 MB fails the test.
+
+##### 50. `Sources/LatchkeeModel/TreeEditor.swift` and `Entry.swift` (Modify, 4.2–4.4)
+*   **Type / Scope**: Edits.
+*   **Proposed Changes**: 4.2: `EntryChanges.setCustomField(_:value:protected:)`, `renameCustomField`, `removeCustomField`, with the Decision 16 name rules (throws `TreeEditError.invalidFieldName`). 4.3: `addGroup(to:name:) -> UUID`, `updateGroup`, `moveGroup(_:to:)` (throws `TreeEditError.invalidMove`), `deleteGroup`, `emptyRecycleBin()`. 4.4: `addAttachment(name:data:to:)` and `removeAttachment(name:from:)` as `EntryChanges` (attachment names must be unique within the entry), and `Entry.attachmentData(name:) -> [UInt8]?` for Export.
+
+##### 51. `App/Views/EntryEditorView.swift` (Modify, 4.2 and 4.4)
+*   **Type / Scope**: UI.
+*   **Proposed Changes**: Fields section, with a row per field, a protected toggle, and Add Field. Attachments section, with name, size, Add File…, Remove, Export…, a drop target, and the over-10 MB warning. `EntryForm` keeps attachment changes as a list of pending adds and removes. Bytes go into the document only on Done.
+
+##### 52. `App/Views/VaultSplitView.swift`, `App/Views/GroupEditorView.swift` (Modify / Create, 4.3)
+*   **Type / Scope**: UI.
+*   **Proposed Changes**: Sidebar context menu: New Group, Rename, Edit Group…, Delete, and Empty Recycle Bin on the bin. Entries and groups can be dragged onto sidebar groups. The menu bar gets New Group (`⇧⌘N`). The group sheet edits the name, notes, and icon.
+
+##### 53. `App/VaultModel.swift` (Modify, 4.2–4.4)
+*   **Type / Scope**: App state.
+*   **Proposed Changes**: Group commands that go through `apply` and mark the database as edited. Export uses `NSSavePanel` and writes with `Data.write(to:options: .atomic)`.
+
+##### 54. `project.yml`, `scripts/release.sh`, `scripts/ExportOptions.plist`, `README.md` (Modify / Create, 4.5)
+*   **Type / Scope**: Distribution.
+*   **Proposed Changes**: The Release configuration as in Decision 17. A README with the tagline from Decision 12, how to build, and how to release. `release.sh` exits early if the working tree is not clean or the tag is missing, then prints `spctl -a -vvv -t install` output for the stapled DMG.
+
+##### 55. `Tests/LatchkeeModelTests/` and `Tests/LatchkeeCoreTests/AttachmentPoolTests.swift` (Modify / Create, 4.2–4.4)
+*   **Type / Scope**: Unit tests.
+*   **Proposed Changes**:
+    *   Field name rules.
+    *   Group moves that must be refused, and `DeletedObjects` for a deleted subtree.
+    *   Pool compaction:
+        *   duplicate content merges;
+        *   an item referenced only from History survives;
+        *   unreferenced items are dropped only after an attachment edit;
+        *   an unchanged document writes a byte-identical pool.
+    *   An opt-in KeePassXC interop test (`LATCHKEE_INTEROP_DIR`) that adds an attachment and checks `keepassxc-cli attachment-export` returns the same bytes.
+
 ### Verification Plan
 
 *   **Compilation/Build**: `swift build -c release` and `xcodebuild -scheme Latchkee -configuration Release build` with strict concurrency and warnings as errors.
@@ -590,6 +662,10 @@ Mechanical choices made here (no owner decision needed): names follow Decision 1
     6. Save on each storage type: local APFS folder, OneDrive folder under `~/Library/CloudStorage`, and the owner's NFS mount. For each: the save succeeds, the bookmark still resolves after relaunch, a backup appears, and killing the app during the write (via a debug delay) leaves the old file intact.
     7. Change the file from another machine (NFS) and from OneDrive's web UI; the app shows the conflict sheet on activation and refuses to save over it.
     8. Phase 3 round-trip: save each fixture unchanged and open it in KeePassXC and KeePass 2.x; no data is missing.
+    9. Phase 4 fields and attachments: add a protected custom field and a PDF attachment, then save. In KeePassXC, the field is protected and the PDF is byte-identical. Remove the attachment and save again; KeePassXC still shows it in the previous version.
+    10. Export an attachment, then list the app container's `tmp` and `Caches` folders: no copy of the file is there.
+    11. Groups: create nested groups, move entries and groups, delete a group, and empty the bin. KeePassXC shows the same tree, and the deleted items are not brought back by a KeePassXC merge with an older copy.
+    12. Release: `spctl -a -vvv -t install Latchkee.dmg` reports "Notarized Developer ID". In a fresh macOS user account, the app opens with no Gatekeeper warning, and Touch ID enrollment works in that build.
 
 --------------------------------------------------------------------------------
 
