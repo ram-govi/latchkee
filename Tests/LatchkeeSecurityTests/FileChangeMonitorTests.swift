@@ -108,17 +108,73 @@ final class FileChangeMonitorTests {
     @Test func filePresenterSeesCoordinatedWrite() async throws {
         let monitor = try makeMonitor(presenter: true)
         defer { monitor.stop() }
+
+        // `addFilePresenter` registers with the coordination daemon
+        // asynchronously, so a write issued right away can miss the monitor's
+        // presenter. Register a probe presenter after it and rewrite the same
+        // bytes until the probe hears about it: by then the monitor's presenter
+        // (registered first) is live too, and identical bytes are not a change.
+        let probe = ProbePresenter(url: database)
+        NSFileCoordinator.addFilePresenter(probe)
+        defer { NSFileCoordinator.removeFilePresenter(probe) }
+        let original = try Data(contentsOf: database)
+        var registered = false
+        for _ in 0..<20 where !registered {
+            try coordinatedWrite(original)
+            registered = try await waitUntil(seconds: 1) { probe.changeCount > 0 }
+        }
+        try #require(registered, "file presenters never became active")
+        try await Task.sleep(for: .milliseconds(200))
+        await monitor.waitForCheck()
+        #expect(changes == 0)
+
         // Writers that coordinate (sync clients, other apps) notify presenters.
+        try coordinatedWrite(Data("synced".utf8))
+        // Callbacks hop through the presenter queue and the main actor; slow CI
+        // runners can take seconds.
+        let seen = try await waitUntil(seconds: 10) {
+            await monitor.waitForCheck()
+            return changes > 0
+        }
+        #expect(seen)
+        #expect(changes == 1)
+        #expect(monitor.changedExternally)
+    }
+
+    private func coordinatedWrite(_ data: Data) throws {
         var coordinationError: NSError?
+        var writeError: Error?
         NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: database, options: [],
                                                          error: &coordinationError) { url in
-            try? Data("synced".utf8).write(to: url)
+            do { try data.write(to: url) } catch { writeError = error }
         }
-        #expect(coordinationError == nil)
-        for _ in 0..<100 where changes == 0 {
-            try await Task.sleep(for: .milliseconds(20))
-            await monitor.waitForCheck()
-        }
-        #expect(changes == 1)
+        if let error = coordinationError ?? writeError { throw error }
     }
+
+    /// Polls `condition` every 20 ms until it holds or `seconds` pass.
+    private func waitUntil(seconds: Double,
+                           _ condition: @MainActor () async -> Bool) async throws -> Bool {
+        let deadline = ContinuousClock.now + .seconds(seconds)
+        while ContinuousClock.now < deadline {
+            if await condition() { return true }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return await condition()
+    }
+}
+
+/// Counts change callbacks for one file, to tell when presenters are live.
+private final class ProbePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    let presentedItemURL: URL?
+    let presentedItemOperationQueue = OperationQueue()
+
+    init(url: URL) {
+        presentedItemURL = url
+    }
+
+    var changeCount: Int { lock.withLock { count } }
+
+    func presentedItemDidChange() { lock.withLock { count += 1 } }
 }
