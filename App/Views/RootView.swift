@@ -27,7 +27,28 @@ struct RootView: View {
         case .locked, .unlocking:
             UnlockView()
         case .unlocked:
-            VaultSplitView()
+            unlocked
         }
+    }
+
+    private var unlocked: some View {
+        @Bindable var model = model
+        return VaultSplitView()
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if model.hasExternalChange && !model.showsConflictSheet {
+                    ExternalChangeBanner()
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.default, value: model.hasExternalChange)
+            .sheet(isPresented: $model.showsConflictSheet) { ConflictSheet() }
+            .alert("Couldn't Complete the Action", isPresented: Binding(
+                get: { model.errorMessage != nil },
+                set: { if !$0 { model.clearError() } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(model.errorMessage ?? "")
+            }
     }
 }
