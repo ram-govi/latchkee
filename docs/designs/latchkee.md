@@ -486,7 +486,8 @@ Two documents are equal after compaction when their trees are equal ignoring `Va
 ### Performance & Latency
 *   **Key Derivation**: Key derivation cost is set by the database, not the app. The app runs it off the main thread and shows a progress indicator with a Cancel button. `libargon2` cannot be interrupted mid-run, so Cancel returns the UI to the unlock screen at once and discards the result when the background call finishes.
 *   **Search Latency**: Search over 5,000 entries returns ranked results in under 5 ms on Apple Silicon (measured in `SearchIndexTests`).
-*   **Memory Footprint**: Idle memory with a 5,000-entry database unlocked stays under 50 MB, measured in Phase 4 step 1 with `footprint` (item 57). Measured: not yet.
+*   **Memory Footprint**: Idle memory with a 5,000-entry database unlocked stays under 50 MB, measured in Phase 4 step 1 with `footprint` (item 57).
+    *   **Measured 2026-11-21: 113 MB (over the limit; step 2 is blocked, Question 8).** Release build (Apple Development signing), `large-5000.kdbx` from `LargeDatabaseTests`, unlocked, `footprint Latchkee`; peak during unlock 182 MB. `heap Latchkee` puts 78.8 MB in malloc, of which: 31.1 MB in 110,050 `[KDBXNode]` children arrays; 9.4 MB in 159,934 `CFString` objects, which are the element names `XMLParser` hands over as bridged `NSString`s, one per node, kept as each node's `name`; 8.6 MB of other allocations; 2.2 MB of `[UInt8]`; 1.0 MB of attribute arrays; 0.8 MB for the search index. The remaining ≈34 MB is the app and its frameworks (SwiftUI, CoreAnimation, mapped files). Cause: the per-node cost of the node tree (≈400,000 nodes for 15,000 entry versions), not the secrets or the search index.
 
 ### Reliability & Data Integrity
 *   **Round-Trip Fidelity**: Parsing and saving an unchanged database yields zero semantic difference for the KeePassXC fixtures, and for fixtures from KeePass 2.x, Strongbox, and KeePassium once they exist (Question 6).
