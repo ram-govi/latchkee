@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 @testable import LatchkeeCore
 import Testing
@@ -37,6 +38,56 @@ struct LargeDatabaseTests {
         #expect(groups.reduce(0) { $0 + $1.children(named: "Entry").count } == Self.groupCount * Self.entriesPerGroup)
     }
 
+    /// Memory held by the opened document alone, for quick comparisons while
+    /// changing the node tree (the app measurement above stays the gate):
+    ///
+    ///     LATCHKEE_LARGE_DB_MEASURE=/tmp/large.kdbx swift test -c release -Xswiftc -enable-testing --filter treeMemory
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LATCHKEE_LARGE_DB_MEASURE"] != nil))
+    func treeMemory() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["LATCHKEE_LARGE_DB_MEASURE"])
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        let key = try CompositeKey(password: "test")
+        malloc_zone_pressure_relief(nil, 0)
+        let before = Self.physFootprint()
+        let heapBefore = Self.mallocInUse()
+        let document = try await KDBX4Reader.open(data: data, key: key)
+        malloc_zone_pressure_relief(nil, 0)
+        let after = Self.physFootprint()
+        let heap = Self.mallocInUse() - heapBefore
+        print("LARGE_DB tree malloc: \(heap / 1_048_576) MB, footprint: \((after - before) / 1_048_576) MB "
+              + "(process \(after / 1_048_576) MB, \(Self.nodeCount(document.root)) nodes)")
+        var stats = malloc_statistics_t()
+        malloc_zone_statistics(nil, &stats)
+        print("LARGE_DB malloc allocated \(stats.size_allocated / 1_048_576) MB, in use \(stats.size_in_use / 1_048_576) MB, "
+              + "node stride \(MemoryLayout<KDBXNode>.stride) B")
+        if let pause = ProcessInfo.processInfo.environment["LATCHKEE_LARGE_DB_PAUSE"].flatMap(UInt64.init) {
+            print("LARGE_DB pid \(getpid()), pausing \(pause) s")
+            try await Task.sleep(nanoseconds: pause * 1_000_000_000)
+        }
+        withExtendedLifetime(document) {}
+    }
+
+    static func nodeCount(_ node: KDBXNode) -> Int {
+        node.children.reduce(1) { $0 + nodeCount($1) }
+    }
+
+    static func mallocInUse() -> Int {
+        var stats = malloc_statistics_t()
+        malloc_zone_statistics(nil, &stats)
+        return Int(stats.size_in_use)
+    }
+
+    static func physFootprint() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return status == KERN_SUCCESS ? Int(info.phys_footprint) : 0
+    }
+
     @Test func generatedTreeHasTheMeasuredShape() {
         let root = Self.tree()
         let groups = root.children(named: "Group")
@@ -45,6 +96,19 @@ struct LargeDatabaseTests {
         #expect(entry.child(named: "History")?.children(named: "Entry").count == 2)
         let notes = entry.children(named: "String").first { $0.child(named: "Key")?.text == "Notes" }
         #expect(notes?.child(named: "Value")?.text?.count == 200)
+    }
+
+    /// The reader keeps a compacted copy of the parsed tree; it must be equal,
+    /// and share protected values rather than copy them.
+    @Test func compactedTreeIsEqualAndSharesSecrets() {
+        let root = KDBXNode(name: "KeePassFile", children: [Self.tree()])
+        let compacted = root.compacted()
+        #expect(compacted == root)
+        func firstSecret(_ node: KDBXNode) -> SecureBytes? {
+            if case .protected(let secret) = node.content { return secret }
+            return node.children.lazy.compactMap(firstSecret).first
+        }
+        #expect(firstSecret(compacted) === firstSecret(root))
     }
 
     // MARK: Builders

@@ -91,11 +91,29 @@ private final class TreeBuilder: NSObject, XMLParserDelegate {
 
     private var stream: InnerStream
     private var stack: [Frame] = []
+    /// One native copy of each element and attribute name. `XMLParser` hands
+    /// names over as bridged `NSString`s, one object per element; a native
+    /// name of up to 15 UTF-8 bytes is stored inline in the `String`, and the
+    /// longer ones (`LastModificationTime`, ...) are shared through this table.
+    private var names: [String: String] = [:]
     private(set) var root: KDBXNode?
     private(set) var error: KDBXError?
 
     init(stream: InnerStream) {
         self.stream = stream
+    }
+
+    private func intern(_ name: String) -> String {
+        if let known = names[name] { return known }
+        let native = Self.native(name)
+        names[native] = native
+        return native
+    }
+
+    /// A native Swift copy of a string `XMLParser` produced, so it holds no
+    /// bridged `NSString` (small strings need no allocation at all).
+    private static func native(_ string: String) -> String {
+        String(decoding: string.utf8, as: UTF8.self)
     }
 
     func wipeStream() {
@@ -113,9 +131,11 @@ private final class TreeBuilder: NSObject, XMLParserDelegate {
         guard stack.count < KDBX4XMLParser.maxDepth else {
             return fail(parser, .corruptPayload("XML nested deeper than \(KDBX4XMLParser.maxDepth) levels"))
         }
-        let attributes = attributeDict.map { KDBXNode.Attribute(name: $0.key, value: $0.value) }.sorted { $0.name < $1.name }
+        let attributes = attributeDict
+            .map { KDBXNode.Attribute(name: intern($0.key), value: Self.native($0.value)) }
+            .sorted { $0.name < $1.name }
         let isProtected = attributeDict["Protected"]?.caseInsensitiveCompare("True") == .orderedSame
-        stack.append(Frame(name: elementName, attributes: attributes, isProtected: isProtected))
+        stack.append(Frame(name: intern(elementName), attributes: attributes, isProtected: isProtected))
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
@@ -151,10 +171,18 @@ private final class TreeBuilder: NSObject, XMLParserDelegate {
             }
             content = .protected(SecureBytes(consuming: &bytes))
         } else {
-            content = frame.text.isEmpty ? .none : .text(frame.text)
+            content = frame.text.isEmpty ? .none : .text(Self.native(frame.text))
         }
         frame.text = ""
-        let node = KDBXNode(name: frame.name, attributes: frame.attributes, children: frame.children, content: content)
+        // Children were appended one by one, so the array may have up to twice
+        // the capacity it needs; the tree keeps an exact-size copy.
+        var children: [KDBXNode] = []
+        if !frame.children.isEmpty {
+            children.reserveCapacity(frame.children.count)
+            children.append(contentsOf: frame.children)
+            frame.children = []
+        }
+        let node = KDBXNode(name: frame.name, attributes: frame.attributes, children: children, content: content)
         if stack.isEmpty {
             root = node
         } else {
