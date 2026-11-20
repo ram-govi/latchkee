@@ -27,10 +27,14 @@ bin_path=$(dirname "$codecov_dir")
 profdata="$codecov_dir/default.profdata"
 [[ -f "$profdata" ]] || { echo "No coverage data at $profdata; run swift test --enable-code-coverage first." >&2; exit 1; }
 
+# Each bundle's main executable only: older SwiftPM builds one
+# LatchkeePackageTests bundle with a .dSYM inside Contents/MacOS, newer
+# SwiftPM one bundle per test target.
 objects=()
-while IFS= read -r binary; do
-  objects+=("$binary")
-done < <(find "$bin_path" -path '*.xctest/Contents/MacOS/*' -type f | sort)
+while IFS= read -r bundle; do
+  binary="$bundle/Contents/MacOS/$(basename "$bundle" .xctest)"
+  [[ -f "$binary" ]] && objects+=("$binary")
+done < <(find "$bin_path" -maxdepth 1 -name '*.xctest' -type d | sort)
 (( ${#objects[@]} > 0 )) || { echo "No test bundles under $bin_path." >&2; exit 1; }
 
 args=("${objects[0]}")
