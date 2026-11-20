@@ -846,6 +846,8 @@ Each step's pull request lists the items it touches; an item that spans steps sa
     *   Build and Test run with `--enable-code-coverage`.
     *   A Coverage step reads the JSON at `swift test --show-codecov-path` and, with `jq`, sums covered and total lines (`.data[0].files[].summary.lines`) for files under `Sources/LatchkeeCore/` and under `Sources/LatchkeeSecurity/`.
     *   The gate is each module's current coverage, measured and recorded here in the step 1 pull request, capped at 85%. If a baseline is below 85%, raising it is a follow-up.
+    *   **Measured 2026-11-21 (step 1):** `LatchkeeCore` 95.70% of 1,813 lines, gate 85%; `LatchkeeSecurity` 81.89% of 845 lines, gate 81%. Raising `LatchkeeSecurity` to 85% is a follow-up.
+    *   SwiftPM's JSON (`--show-codecov-path`) covers only one test bundle when a package has several, so `scripts/coverage.sh` exports the merged profile against every test bundle with `xcrun llvm-cov export` and applies the gates.
     *   When the Test step fails, a step prints `.build/fuzz-current-case` if it exists.
 *   **Why**: Goal 9. The 85% target has never been measured.
 

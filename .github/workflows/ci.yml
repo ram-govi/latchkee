@@ -36,7 +36,7 @@ jobs:
           swift --version
 
       - name: Build
-        run: swift build --build-tests 2>&1 | tee build.log
+        run: swift build --build-tests --enable-code-coverage 2>&1 | tee build.log
 
       - name: Fail on compiler warnings
         run: |
@@ -45,8 +45,22 @@ jobs:
             exit 1
           fi
 
+      # Includes MutationFuzzTests at its default count (design item 49).
       - name: Test
-        run: swift test --skip-build
+        run: swift test --skip-build --enable-code-coverage
+
+      # A fuzz case that traps kills the test process; this names the case.
+      - name: Print the fuzz case that was running
+        if: failure()
+        run: |
+          if [[ -f .build/fuzz-current-case ]]; then
+            echo "Fuzz case running when the tests stopped:"
+            cat .build/fuzz-current-case
+          fi
+
+      # Line-coverage gates for LatchkeeCore and LatchkeeSecurity (design item 56).
+      - name: Coverage
+        run: scripts/coverage.sh
 
       - name: Build app
         run: |
