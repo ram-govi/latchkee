@@ -15,21 +15,28 @@ enum KDBX4XMLParser {
     static func parse(_ payload: [UInt8], from offset: Int, innerHeader: InnerHeader) throws(KDBXError) -> KDBXNode {
         guard offset <= payload.count else { throw .corruptPayload("XML offset beyond payload") }
         if prologHasDoctype(payload, from: offset) { throw dtdError }
-        var data = Data(payload[offset...])
-        defer { data.resetBytes(in: 0..<data.count) }
-
         let builder = TreeBuilder(stream: try InnerStream(cipher: innerHeader.streamCipher, key: innerHeader.streamKey))
         defer { builder.wipeStream() }
-        let parser = XMLParser(data: data)
-        parser.shouldResolveExternalEntities = false
-        parser.externalEntityResolvingPolicy = .never
-        parser.shouldProcessNamespaces = false
-        parser.delegate = builder
-        let ok = parser.parse()
+
+        // Parse the payload in place: a `Data` copy of the XML would be another
+        // plaintext buffer as large as the document (design item 57).
+        let (ok, line) = payload.withUnsafeBytes { raw -> (Bool, Int) in
+            let xml = UnsafeRawBufferPointer(rebasing: raw[offset...])
+            let data = xml.baseAddress.map {
+                Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: $0), count: xml.count, deallocator: .none)
+            } ?? Data()
+            let parser = XMLParser(data: data)
+            parser.shouldResolveExternalEntities = false
+            parser.externalEntityResolvingPolicy = .never
+            parser.shouldProcessNamespaces = false
+            parser.delegate = builder
+            let ok = parser.parse()
+            return (ok, parser.lineNumber)
+        }
 
         if let error = builder.error { throw error }
-        guard ok else { throw .malformedXML(line: parser.lineNumber) }
-        guard let root = builder.root else { throw .malformedXML(line: parser.lineNumber) }
+        guard ok else { throw .malformedXML(line: line) }
+        guard let root = builder.root else { throw .malformedXML(line: line) }
         guard root.name == "KeePassFile" else {
             throw .corruptPayload("XML root element is \(root.name), expected KeePassFile")
         }
@@ -182,7 +189,11 @@ private final class TreeBuilder: NSObject, XMLParserDelegate {
             children.append(contentsOf: frame.children)
             frame.children = []
         }
-        let node = KDBXNode(name: frame.name, attributes: frame.attributes, children: children, content: content)
+        // An entry's earlier versions are packed as soon as they are parsed, so
+        // the full History tree never exists at once (design item 57).
+        let node = frame.name == KDBXNode.packedElement && !children.isEmpty
+            ? KDBXNode(name: frame.name, attributes: frame.attributes, packedChildren: PackedNodes(children), content: content)
+            : KDBXNode(name: frame.name, attributes: frame.attributes, children: children, content: content)
         if stack.isEmpty {
             root = node
         } else {
