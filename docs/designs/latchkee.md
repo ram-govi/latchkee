@@ -2,7 +2,7 @@
 
 *   **Author:** EGM Draft
 *   **Status:** Proposed
-*   **Date:** 2026-11-19
+*   **Date:** 2026-11-19 (Phase 4 added 2026-11-20, revised after review 2026-11-21)
 
 --------------------------------------------------------------------------------
 
@@ -28,7 +28,12 @@ This project delivers a focused, open-source, single-purpose macOS utility that 
 *   **Goal 5:** Copy secrets so that clipboard history tools (Raycast, Alfred, Maccy) skip them and Universal Clipboard does not send them to other devices. Clear the clipboard after 30 seconds, but only if the user has not copied something else since.
 *   **Goal 6:** Run inside the macOS App Sandbox. Remember the user's database across restarts and provide a global hotkey without asking for Accessibility permission.
 *   **Goal 7:** Never leave a half-written or truncated database on disk, even on crash or power loss, and keep the last 10 versions as local backups outside any cloud-synced folder.
-*   **Goal 8:** Saving an unchanged database loses no data: every element written by another KeePass client, including History, CustomData, attachments, and custom icons, is written back.
+*   **Goal 8:** Saving an unchanged database loses no data: every element written by another KeePass client, including History, CustomData, attachments, and custom icons, is written back. From Phase 4 step 4, the attachment pool may be renumbered and compacted on save (Decision 13), so round-trip tests compare the bytes each `<Binary>` reference resolves to, not the raw pool.
+*   **Goal 9 (Release gates, Phase 4):** The inner stream key is held in `SecureBytes`. The KeePassXC fixtures in item 48 exist and pass round-trip tests. The mutation harness (item 49) runs on every pull request without a crash. CI fails when line coverage of `LatchkeeCore` or `LatchkeeSecurity` drops below the gate in item 56. The app's memory with a 5,000-entry database unlocked is measured with `footprint` (item 57), recorded under Performance & Latency, and is under 50 MB.
+*   **Goal 10 (Custom fields, Phase 4):** The user can add, rename, change, remove, and protect custom fields on an entry. After a save, the KeePassXC app shows the same fields, and the protected ones as protected.
+*   **Goal 11 (Groups, Phase 4):** The user can create, rename, edit, move, and delete groups, drag entries and groups onto groups, and empty the Recycle Bin. After a save, the KeePassXC app shows the same tree, and `keepassxc-cli merge` of an older copy into the saved file does not bring back any deleted group or entry.
+*   **Goal 12 (Attachments, Phase 4):** The user can add a file to an entry, remove it, and export it. `keepassxc-cli attachment-export` returns an added file byte-identical. A save never drops an attachment that an entry or one of its History versions refers to. Decrypted attachment bytes reach disk only in the file the user named in a save panel: after an Export, no new file in the app container's `tmp` or `Library/Caches`, or next to the chosen file, contains them.
+*   **Goal 13 (Signed release, Phase 4):** `scripts/release.sh` on a tagged commit produces a disk image for which `spctl -a -t open --context context:primary-signature -v` prints `accepted` and `source=Notarized Developer ID`. The app opens in a fresh macOS user account without a Gatekeeper warning, and Touch ID enrollment and unlock work in that build.
 
 ## Non-Goals
 
@@ -36,10 +41,40 @@ This project delivers a focused, open-source, single-purpose macOS utility that 
 *   **Non-Goal 2:** KeePass 1.x (`.kdb`) files and the Twofish cipher (offered by KeePassXC for KDBX4). The app reads the file header, recognizes these cases, and tells the user what the file uses and how to convert it, instead of failing with a generic error.
 *   **Non-Goal 3:** Three-way merge algorithms or custom cloud synchronization conflict resolvers.
 *   **Non-Goal 4:** Remote network calls, background update daemons, or telemetry collection.
+*   **Non-Goal 5 (Phase 4):** Editing custom icons, AutoType settings, entry expiry, or `CustomData`. They are written back unchanged, as in Phase 3.
+*   **Non-Goal 6 (Phase 4):** Opening or previewing an attachment with Quick Look, "Open With", or drag-out. Each writes a decrypted copy to a folder the user cannot see or clean up. The in-app text view of small text attachments (Decision 14) writes no file and is not covered by this non-goal.
+*   **Non-Goal 7 (Phase 4):** Merging two versions of a database (Non-Goal 3 still applies). Phase 4 only writes the records other clients need to merge correctly: `DeletedObjects`, `LocationChanged`, and `PreviousParentGroup`.
+*   **Non-Goal 8 (Phase 4):** Automatic updates or an update check (Non-Goal 4). New versions are downloaded by hand.
+*   **Non-Goal 9 (Phase 4):** Signing or notarizing in CI. Signing identities and notary credentials stay on the owner's Mac.
+*   **Non-Goal 10 (Phase 4):** A public launch: website, license choice, and the Decision 12 name check (Open Question 1).
+*   **Non-Goal 11 (Phase 4):** Purging a removed attachment from History or backups. Removing an attachment removes it from the current entry only. History versions keep it until History is trimmed, and the local backups keep it until they rotate out (CUJ 8).
+
+## Known Limits (Phase 4)
+
+Accepted gaps. Each is stated so that nobody assumes otherwise.
+
+*   The inline text of an attachment (Decision 14) is an ordinary `String` while its entry is selected, including for protected attachments. It is released when the entry is deselected but cannot be wiped.
+*   Export makes one `Data` copy of the attachment. It is released after the write but cannot be wiped.
+*   Opening and saving leave temporary plaintext copies that are released but not wiped. On open: slices made by `InnerHeader(parsing:)` for unprotected items, and zlib's growing output buffer. On save: the arrays `InnerHeader.serialize()` builds while growing its output, the old buffer left when `payload += xml` reallocates, and zlib's growing deflate buffer. This applies to protected attachments too. Memory protection stays best effort (Security & Privacy).
+*   An attachment that another client saved without the protection flag is held in ordinary memory and is not wiped on lock (Question 4).
+*   A removed attachment stays in History and in backups (Non-Goal 11).
+*   Fixtures from KeePass 2.x, Strongbox, and KeePassium may never be made (Question 6). Round-trip fidelity for those clients stays untested until they are.
+*   An Export interrupted by a crash can leave a partial file at the location the user chose, because Export does not use `.atomic` (Decision 14).
 
 ## Open Questions
 
-*   None open.
+Phases 1–3 have none open. Phase 4 (steps are numbered 1–5; see Detailed Implementation Plan):
+
+*   **Question 1 (Audience for the first signed build), answered by Non-Goal 10:** the step 5 build is for the owner only. Going public (name check, license, a README for strangers, hosting) is a separate decision.
+*   **Question 2 (Large attachments), answered 2026-11-21:** a file of 10 MiB or more shows a warning (Decision 14). There is no limit when adding; the save refuses a database it could not reopen.
+*   **Question 3 (Order), open; the plan uses the proposal:** Step 5 (signed release) depends on nothing else in Phase 4. Proposed: keep the order 1 → 5. Moving step 5 first would let the owner use a notarized build while steps 1–4 are built.
+*   **Question 4 (Which attachments are wiped on lock), answered (A), 2026-11-20:** Pool items with the protection flag (bit 0 of the inner-header flags byte) are held in `SecureBytes` and wiped on lock. Items without it stay in ordinary memory and are released on lock, as today. Re-asked after correcting a false premise: `SecureBytes` does not `mlock` memory, so holding every attachment in it would cost about the same memory as `[UInt8]` (Alternative 15). The owner kept (A).
+    *   **4a, answered (shown inline):** An attachment of at most 64 KiB that decodes as UTF-8 is shown as text in the entry details, from memory, with no file written. This includes protected attachments and PEM files such as `.crt` and `.key`; the resulting `String` is a Known Limit.
+    *   **4b, answered (always protect added files):** Every file the user adds gets the protection flag, so it is held in `SecureBytes` and wiped on lock. The editor has no switch for it.
+*   **Question 5 (When to compact the attachment pool), answered (A), 2026-11-20:** On every save, as KeePass 2.x and KeePassXC do (Decision 13). Rejected: only after an attachment edit (Alternative 13), and never (Alternative 14).
+*   **Question 6 (Fixtures only the owner can make), open; the plan uses the proposal:** Files from KeePass 2.x, Strongbox, and KeePassium need those apps. Proposed: they do not block step 1; their README rows stay under "Still needed" until they exist.
+*   **Question 7 (Added file with a name already used in the entry), answered 2026-11-21:** rename it with " (2)", " (3)", and so on, before the extension (Decision 14).
+*   **Question 8 (Memory over 50 MB at step 1), answered 2026-11-21:** it blocks step 2 until the cause is found and fixed (item 57).
 
 ## Resolved Technical Decisions & Phasing
 
@@ -53,6 +88,7 @@ This project delivers a focused, open-source, single-purpose macOS utility that 
     *   **Phase 1 (Read-Only MVP):** KDBX4 binary header parsing, HMAC block stream verification, inner header parsing, Argon2/AES-KDF/AES/ChaCha20 decryption, gzip decompression via `libz`, offline XML parsing, in-memory fuzzy search, and single-surface 3-pane SwiftUI list/inspector.
     *   **Phase 2 (Platform Integration):** Touch ID enrollment via Keychain (`BiometryCurrentSet`) with single-prompt `LAContext` reuse, Security-Scoped Bookmarks, Carbon global hotkey, floating command bar, auto-lock on idle/sleep, and pasteboard concealment with `currentHostOnly` and `changeCount` auto-clear.
     *   **Phase 3 (Mutations & Persistence):** Entry editing on the kept XML node tree (retaining unknown nodes, `History`, custom icons), per-save cryptographic randomness, password generation, atomic saving through the system item-replacement folder, and local backup snapshotting in `Application Support`.
+    *   **Phase 4 (Completion & Release):** Meet the release gates Phases 1–3 promised but did not reach (missing fixtures, mutation fuzzing, memory measurement, inner stream key in `SecureBytes`); edit custom fields, groups, and attachments; then a Developer ID–signed, notarized DMG.
 *   **Decision 5 (Saving Inside the Sandbox):** A bookmark to a user-selected file does not allow creating files next to it. The app writes the new database into a temporary folder the system provides on the same volume (`FileManager.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: databaseURL, create: true)`), then swaps it in with `replaceItemAt` inside a coordinated write. Because the swap gives the file a new identity on disk, the app re-creates the Security-Scoped Bookmark after every save. If the temporary folder is on a different volume than the database (possible with some File Provider cloud folders), the swap would not be atomic, so the app refuses the save and offers "Save as copy" through `NSSavePanel`.
 *   **Decision 6 (XML Node Tree as the Saved Copy):** `Foundation.XMLParser` reports elements as events and builds no tree, so the parser builds a small node tree itself (element name, attributes in original order, children in original order, text). Protected values (`Protected="True"`) are stored in the tree as handles to `SecureBytes`, never as text. This tree is the copy written back on save. `Vault`, `Group`, and `Entry` are read-only views over the tree; edits change tree nodes. A matching `XMLTreeWriter` serializes the tree, re-encrypting protected values in document order with the new inner stream key.
 *   **Decision 7 (Touch ID Only):** The Keychain item uses the access rule `.biometryCurrentSet` only. Apple Watch and the Mac login password are not accepted, so adding or removing a fingerprint always invalidates quick unlock. Macs without Touch ID use the master password.
@@ -61,6 +97,20 @@ This project delivers a focused, open-source, single-purpose macOS utility that 
 *   **Decision 10 (Distribution):** Direct download only, signed with Developer ID and notarized; personal use first. The Mac App Store is not targeted. Touch ID storage needs the `keychain-access-groups` entitlement, which needs a provisioning profile; the owner already has an Apple Developer Program membership, so Developer ID signing, notarization, and a Developer ID provisioning profile with `keychain-access-groups` are available from the first build. No fallback build without Touch ID is needed.
 *   **Decision 11 (KDBX 3.1 Files):** Rejected with an actionable message; KDBX 3.1 parsing is not planned. Message: "This database uses the older KDBX 3.1 format. Make a backup, then convert it to KDBX 4 in KeePassXC or KeePass 2.x (choose Argon2 as the key derivation function in the database security settings) and open it again. Before converting, check that every other app you use with this database supports KDBX 4." The message names no menu paths, because those change between client versions.
 *   **Decision 12 (Name):** The project is named **Latchkee**, avoiding the clash with the existing Objective-C MacPass app and the Apple "Mac" trademark. It does not say "KeePass", so the tagline and README state "KeePass (KDBX 4) client for macOS". Bundle identifier `<reverse-domain>.latchkee`; module prefix `Latchkee`. Before the first public release, check GitHub and the web for existing apps named Latchkee.
+*   **Decision 13 (Attachment Pool Compacted on Every Save, Phase 4):** Edits never renumber the inner-header pool. Adding a file always appends a new protected pool item (`InnerHeader.addProtectedBinary`) and writes `<Binary><Key>name</Key><Value Ref="n"/></Binary>` into the entry. It never reuses an existing item with the same content, because that item may lack the protection flag. Removing an attachment removes only the entry's `<Binary>` element; History versions keep their own references. Every save, `KDBX4Writer.serialize` compacts a local copy of the document (see "Phase 4 Changes to the Pipeline") and writes that copy. The save installs the in-memory document, not the compacted copy, as it does today; so the normal save, the recovery copy, and Save as Copy all use the same path, and compacting again gives the same result. A `<Binary>` whose `<Value>` has no `Ref` is left unchanged. This matches KeePass 2.x and KeePassXC (Question 5).
+*   **Decision 14 (Attachments in Memory and on Disk, Phase 4):**
+    *   **Memory:** Pool items with the protection flag are held in `SecureBytes` and wiped on lock; other items are `[UInt8]`, released on lock (Question 4). Every added file is flagged (Question 4b).
+    *   **In:** `NSOpenPanel` or a drop on the editor. The file's size is read with `fstat`, then the file is read with `read(2)` directly into a `SecureBytes` buffer of that size, so no full `Data` copy exists. If the file ends early or has more bytes than `fstat` reported, the add fails with "The file changed while it was being read." An added file whose name is already used in the entry is renamed with " (2)", " (3)", and so on, before the extension (Question 7); the editor form does the renaming before anything reaches `TreeEditor`.
+    *   **Size:** a file of 10 MiB or more shows a warning line under its row in the editor (Question 2). There is no limit when adding. The writer refuses to serialize a decompressed payload over 512 MiB (`ZlibCodec.defaultMaxOutput`, the reader's limit for compressed files), so Latchkee never saves a file it cannot reopen; the save then fails with "The database is too large to save (over 512 MiB). Remove large attachments and save again." 
+    *   **Out:** only through Export… (`NSSavePanel`), written with `Data.write(to:)` without `.atomic`, so no temporary file appears next to the chosen one. There is no Open, Quick Look, or drag-out (Non-Goal 6).
+    *   **Inline text (Question 4a):** an attachment of at most 64 KiB that decodes as UTF-8 is shown in the inspector as monospaced text that cannot be selected, with a Copy button. Copy calls `PasteboardService.copySecret`, so Goal 5 applies: concealed, current Mac only, cleared after 30 seconds; an unprotected item is first copied into `SecureBytes(copying:)`, because `copySecret` takes only `SecureBytes`. An empty attachment shows no text.
+*   **Decision 15 (Group Edits, Phase 4):** New Group, rename, notes, and icon edit the group node and set `Times/LastModificationTime`; groups have no History in KDBX. New Group goes into the selected group, or the root when none is selected. Choosing a standard icon removes `CustomIconUUID`. Empty notes remove the `<Notes>` element.
+    *   **Moves:** moving a group or entry sets `LocationChanged` (which KeePassXC's `Merger::mergeGroup` uses to pick the parent) and, in KDBX 4.1, `PreviousParentGroup`, placed before `Times` as for entries. Moving an item to its current parent changes nothing. Dropping an item on the Recycle Bin, or on any group inside it, deletes it. "All Entries" in the sidebar stands for the root group.
+    *   **Refused:** moving a group into itself or a descendant; moving or deleting the root group or the Recycle Bin (the bin is emptied instead); deleting a group that contains the bin; creating a group inside the bin; emptying the bin when there is none or it is turned off. These throw `TreeEditError.invalidMove` or `.cannotDelete`, and the menus disable them.
+    *   **Delete:** moves the group with everything in it to the Recycle Bin. The delete is permanent when the group is already anywhere inside the bin, or when the bin is turned off. A permanent delete, and Empty Recycle Bin for each child of the bin, adds one `DeletedObjects` record for the group and for every group and entry under it, all with one deletion time, as KeePassXC does (`Group::~Group`, `Entry::~Entry`). `Meta/LastSelectedGroup`, `LastTopVisibleGroup`, and `EntryTemplatesGroup` that point to a permanently deleted group are set to the all-zero UUID (and `EntryTemplatesGroupChanged` is updated).
+    *   **Rejected alternative:** recording only the deleted group. KeePassXC's `Merger::mergeDeletions` removes a group only when it is empty and was not changed after the deletion time, so its descendants would come back on merge.
+*   **Decision 16 (Custom Fields, Phase 4):** The entry editor gains a Fields section: add, rename, change, remove, and mark as protected (`Protected="True"`, stored as `SecureBytes`). The existing `EntryChanges.setField` and `removeField` are reused; only `renameField` is new. Names are trimmed of leading and trailing white space and compared case-sensitively, as KDBX keys are. A custom field's name must be non-empty, unique in the entry, and not one of the five standard names (`Title`, `UserName`, `Password`, `URL`, `Notes`); a name that differs only in case, such as "password", is allowed, as in KDBX. The rules are checked in the form and by `renameField`, which also refuses to rename a standard field. `setField` stays unchecked, because Latchkee itself sets the standard fields through it. The form commits removals first, then renames, then values; a rename onto a name that another row is renaming away from (a swap) is refused in the form. Setting a name that exists updates its value. Renaming keeps the field's position. Field changes go through the same History snapshot as any other entry edit.
+*   **Decision 17 (Release Build, Phase 4):** Debug keeps Automatic signing with the Apple Development certificate. The Release configuration (an xcodegen `configs: Release:` block) signs manually with the Developer ID Application certificate and the provisioning profile "Latchkee Developer ID", which carries `keychain-access-groups` (Decision 10). Hardened Runtime is already on. `Info.plist` takes its versions from `$(MARKETING_VERSION)` and `$(CURRENT_PROJECT_VERSION)`. `scripts/release.sh` runs on the owner's Mac only: it archives, exports with method `developer-id`, builds a disk image with `hdiutil`, signs the disk image with `codesign --timestamp`, notarizes it with `xcrun notarytool submit --keychain-profile latchkee-notary --wait`, staples the ticket to the disk image, and checks it with `spctl`. The app inside is not stapled separately, so an app copied out of the disk image needs a network connection the first time it opens, for Gatekeeper's online check. Because CI builds the committed `Latchkee.xcodeproj` without running `xcodegen`, every `project.yml` change also commits the regenerated project. The version comes from the git tag (`vX.Y.Z` → `MARKETING_VERSION`); the build number is `git rev-list --count HEAD`. There is no updater (Non-Goal 8).
 
 ## Critical User Journeys (CUJs)
 
@@ -100,6 +150,38 @@ This project delivers a focused, open-source, single-purpose macOS utility that 
 *   **Then**:
     *   If no local edits are pending: `NSFilePresenter.presentedItemDidChange()` presents an in-app banner: *"Database updated externally. Reload now?"*.
     *   If unsaved local edits exist: The application blocks automatic overwrite and displays a conflict sheet offering *"Reload from disk (discard unsaved edits)"* or *"Save as copy"*.
+
+### CUJ 6: Attach a Certificate and Read a License Key (Phase 4)
+*   **Given**: An unlocked database and an entry open in the editor.
+*   **When**: The user drops `server.crt` and `license.txt` on the Attachments section, clicks Done, and saves with `⌘S`. Later the user selects the entry, copies the license key from the inspector, and exports `server.crt` with Export….
+*   **Then**:
+    *   Both files are listed with their sizes, and both are flagged and held in `SecureBytes` (Decision 14).
+    *   The inspector shows the text of `license.txt`; Copy puts it on the clipboard as a concealed, current-Mac-only item that clears after 30 seconds.
+    *   Export writes `server.crt` only to the file named in the save panel.
+    *   `keepassxc-cli attachment-export` returns both files byte-identical.
+    *   After lock, the attachment bytes are wiped.
+
+### CUJ 7: Reorganize Groups (Phase 4)
+*   **Given**: An unlocked database.
+*   **When**: The user creates a group "Banking" from the sidebar, drags three entries and a subgroup into it, deletes an old group, and later empties the Recycle Bin.
+*   **Then**:
+    *   Each move sets `LocationChanged` and, in KDBX 4.1, `PreviousParentGroup` (Decision 15).
+    *   The deleted group and everything in it appear in the Recycle Bin until it is emptied.
+    *   Emptying asks first, naming how many groups and entries will go, then adds a `DeletedObjects` record for each.
+    *   The KeePassXC app shows the same tree after saving, and a merge with an older copy does not bring the deleted items back.
+
+### CUJ 8: Remove a Secret Attachment (Phase 4)
+*   **Given**: An entry with an attachment `old.key`.
+*   **When**: The user removes `old.key`, clicks Done, and saves.
+*   **Then**:
+    *   The entry no longer lists `old.key`. The previous version in History still does, because the edit snapshots the entry first.
+    *   The bytes stay in the file while any History version refers to them. History is trimmed (by `HistoryMaxItems` or `HistoryMaxSize`) when the same entry is edited again; the next save after that drops the bytes (Decision 13).
+    *   Local backups keep the bytes until they rotate out (Non-Goal 11).
+
+### CUJ 9: Add a Protected Custom Field (Phase 4)
+*   **Given**: An entry open in the editor.
+*   **When**: The user adds a field "Recovery code", marks it protected, and saves.
+*   **Then**: The inspector shows it hidden behind Reveal, like the password. The KeePassXC app shows it as protected.
 
 --------------------------------------------------------------------------------
 
@@ -195,7 +277,7 @@ The project is an Xcode app target that depends on five SPM library targets (`CA
      * `ChaCha20` / `Salsa20` stream ciphers for inner protected XML value decryption.
    * **XML Processing**: Uses `Foundation.XMLParser` with `shouldResolveExternalEntities = false` (prevents XXE). A node tree builder turns parser events into `XMLNode` values (name, ordered attributes, ordered children, text). Protected values are decrypted in document order with the inner stream cipher and stored as `SecureBytes` handles, not text. The tree is the copy saved in Phase 3 (Decision 6).
    * **XML Writing (Phase 3)**: `XMLTreeWriter` serializes the node tree, escaping text and attribute values, keeping element and attribute order, and re-encrypting every protected value (including those inside `History`) in document order with the new inner stream key.
-   * **Memory Management**: Implements `SecureBytes`, allocating memory with best-effort `mlock()` and guaranteed zeroing on deinitialization via `memset_s`.
+   * **Memory Management**: Implements `SecureBytes`, allocating each buffer separately (no `mlock`) and zeroing it on deinitialization via `memset_s`.
 
 3. **`LatchkeeModel`**:
    * **Vault Hierarchy**: `Vault`, `Group`, `Entry`, `CustomField`, and `AttachmentMetadata` are read-only views over the XML node tree, not separate copies. Elements the views do not expose (`History`, `CustomData`, AutoType, `DeletedObjects`, custom icons, unknown elements) stay in the tree untouched. Edits are applied as changes to tree nodes.
@@ -255,7 +337,7 @@ The project is an Xcode app target that depends on five SPM library targets (`CA
                     │
                     ▼
 ┌────────────────────────────────────────────────────────┐
-│ Populate VaultActor (SecureBytes + mlock + memset_s)   │
+│ Populate VaultActor (SecureBytes + memset_s)           │
 └────────────────────────────────────────────────────────┘
 ```
 
@@ -275,6 +357,36 @@ The project is an Xcode app target that depends on five SPM library targets (`CA
   7. **Swap:** inside `NSFileCoordinator.coordinate(writingItemAt:options:.forReplacing)`, call `FileManager.default.replaceItemAt(_:withItemAt:backupItemName:options:)` with `backupItemName: nil`.
   8. **Re-bookmark:** create a new Security-Scoped Bookmark for the database URL and store it.
   9. **Clean up:** remove the temporary folder.
+
+### Phase 4 Changes to the Pipeline
+
+```text
+ open:  file ─► decrypt ─► gunzip ─► payload [UInt8] (wiped after parse, as today)
+                                       │
+                         InnerHeader(parsing:)
+                           ├─ 0x02 stream key ──► SecureBytes             (step 1; today [UInt8])
+                           └─ 0x03 binaries   ──► InnerHeader.Binary
+                                                   ├─ flag bit 0 set ──► .protected(SecureBytes)  (step 4)
+                                                   └─ flag clear     ──► .plain([UInt8])
+                         KDBX4XMLParser.parse ──► KDBXNode tree (<Binary><Value Ref="n"/> = pool index)
+
+ edit:  TreeEditor ──► tree changes (fields, groups, attachment references)
+                    └► appendProtectedBinary ──► InnerHeader.addProtectedBinary ──► new protected item (always appended)
+
+ save:  KDBX4Writer.serialize(document)
+          copy ──► AttachmentCompactor.compact(root:binaries:) ──► (root', binaries')   every save
+          root' + binaries' ──► payload buffer (wiped after encryption, as today) ──► Data
+        the in-memory document is not replaced
+```
+
+**Compaction** (`AttachmentCompactor.compact`, a pure function; Decision 13) is described here once:
+
+1.  Walk the tree in document order. For each entry, visit its own `<Binary>` references, then those of each version in its History.
+2.  Give each referenced old index a new index in first-use order. Items with equal bytes (`SecureBytes` compares in constant time) share one new index; the merged item is protected if any source was.
+3.  Rewrite every `Value@Ref`. Remove a `<Binary>` whose `Ref` points outside the pool: it has no data, and keeping its number could make it point at a different file after renumbering (Alternative 16).
+4.  Drop items nothing refers to.
+
+Two documents are equal after compaction when their trees are equal ignoring `Value@Ref`, and every `<Binary>` resolves to equal bytes. Compacting a compacted document changes nothing.
 
 --------------------------------------------------------------------------------
 
@@ -340,12 +452,32 @@ The project is an Xcode app target that depends on five SPM library targets (`CA
 *   **Cons**: Writing the copy back over the original still needs Decision 5 or 8 and the outside-change check; adds a second encrypted copy of the vault that keeps opening with an old master password until deleted; the copy can go stale while another machine edits the original.
 *   **Reason for Rejection**: Use is mostly reading, and reads already come from memory; the extra copy adds risk without removing the hard part of saving.
 
+### Alternative 13: Compact the Attachment Pool Only After an Attachment Edit instead of Decision 13
+*   **Pros**: Saving with no attachment edits writes the pool unchanged, so the raw pool round-trips byte for byte.
+*   **Cons**: Whether unused data is dropped depends on what the user did in the session, not on the file. The same content saved twice can produce different pools.
+*   **Reason for Rejection**: The owner chose every-save compaction to match KeePass 2.x and KeePassXC (Question 5).
+
+### Alternative 14: Never Compact the Pool instead of Decision 13
+*   **Pros**: No risk of dropping data that some client references in a way Latchkee does not parse.
+*   **Cons**: The file only grows. A removed private key stays in the file after every History version that referred to it is trimmed, until another client saves the database.
+*   **Reason for Rejection**: Removing a secret attachment should eventually remove it from the file (CUJ 8). History and backups still keep it for a while (Non-Goal 11).
+
+### Alternative 15: Hold Every Attachment in `SecureBytes` instead of Decision 14
+*   **Pros**: Unflagged secrets saved by other clients are wiped on lock too, and the pool item needs only one form.
+*   **Cons**: Latchkee would no longer mirror the file's own flag in memory. The memory cost is about the same as `[UInt8]`, because `SecureBytes` does not `mlock`.
+*   **Reason for Rejection**: The owner chose to let the file's flag decide and to flag every added file (Question 4), knowing the cost is about equal. Unflagged keys from other clients are a Known Limit.
+
+### Alternative 16: Keep References to Missing Pool Items at Their Old Number
+*   **Pros**: Latchkee removes nothing from the XML.
+*   **Cons**: After compaction renumbers the pool, the old number can point at a different, real attachment.
+*   **Reason for Rejection**: A reference that silently points at the wrong file is worse than removing one that points at nothing.
+
 --------------------------------------------------------------------------------
 
 ## Non-Functional Requirements
 
 ### Security & Privacy
-*   **Memory Zeroization**: Memory allocations containing passwords or derived keys must be held within `SecureBytes`. `SecureBytes` wraps raw memory, calls best-effort `mlock()`, and executes `memset_s` upon deallocation. Non-secret metadata and parsed XML buffers reside in normal heap memory.
+*   **Memory Zeroization**: Memory allocations containing passwords or derived keys must be held within `SecureBytes`. `SecureBytes` allocates each buffer separately, does not `mlock` it, and executes `memset_s` upon deallocation. This protection is best effort; Known Limits (Phase 4) lists the copies it does not cover. Non-secret metadata and parsed XML buffers reside in normal heap memory.
 *   **Key Protection**: Master keys are never written to disk in plaintext. Touch ID enrollment stores composite keys in the Data Protection Keychain using `kSecAccessControlBiometryCurrentSet`, validated via the hardware Secure Enclave.
 *   **Pasteboard Isolation**: Secrets exported to `NSPasteboard` must be isolated from Universal Clipboard via `prepareForNewContents(with: .currentHostOnly)` and tagged with `org.nspasteboard.ConcealedType` and `org.nspasteboard.AutoGeneratedType`.
 *   **Sandbox Compliance**: Operates under macOS App Sandbox restrictions (`com.apple.security.app-sandbox`), retaining file access exclusively through user-granted Security-Scoped Bookmarks (`startAccessingSecurityScopedResource()`).
@@ -354,10 +486,10 @@ The project is an Xcode app target that depends on five SPM library targets (`CA
 ### Performance & Latency
 *   **Key Derivation**: Key derivation cost is set by the database, not the app. The app runs it off the main thread and shows a progress indicator with a Cancel button. `libargon2` cannot be interrupted mid-run, so Cancel returns the UI to the unlock screen at once and discards the result when the background call finishes.
 *   **Search Latency**: Search over 5,000 entries returns ranked results in under 5 ms on Apple Silicon (measured in `SearchIndexTests`).
-*   **Memory Footprint**: Idle memory with a 5,000-entry database unlocked stays under 50 MB; measured in Phase 1 with Instruments before it becomes a release gate.
+*   **Memory Footprint**: Idle memory with a 5,000-entry database unlocked stays under 50 MB, measured in Phase 4 step 1 with `footprint` (item 57). Measured: not yet.
 
 ### Reliability & Data Integrity
-*   **Round-Trip Fidelity**: Parsing and saving an unchanged database yields zero semantic difference for fixtures from KeePassXC, KeePass 2.x, Strongbox, and KeePassium.
+*   **Round-Trip Fidelity**: Parsing and saving an unchanged database yields zero semantic difference for the KeePassXC fixtures, and for fixtures from KeePass 2.x, Strongbox, and KeePassium once they exist (Question 6).
 *   **Atomic Writes**: A crash or power loss during save leaves either the old or the new database on disk, never a partial one. Local and cloud folders use the system item-replacement folder and `replaceItemAt` (Decision 5); network volumes use a temporary file next to the database and `rename(2)` (Decision 8).
 *   **Outside-Change Check**: Every save first compares the file's modification date, size, and SHA-256 with the values recorded at load and refuses on mismatch.
 *   **Snapshot Backups**: At most 10 timestamped backups in `~/Library/Application Support/Latchkee/Backups/` (inside the sandbox container).
@@ -370,6 +502,13 @@ Phases run in order; each ends with its tests passing.
 *   **Phase 1 (read-only)**: header, KDF, decryption, gzip, inner header, XML node tree, model views, search, split view, unlock with master password and keyfile.
 *   **Phase 2 (platform)**: Touch ID, bookmarks, clipboard service, auto-lock, global hotkey, command bar.
 *   **Phase 3 (editing and saving)**: tree edits, History, password generator, KDBX4 writer, both save paths, backups, outside-change check.
+*   **Phase 4 (completion and release)**, one pull request per step, numbered 1–5 and merged in this order (Question 3):
+    *   **Step 1, release gates**: the inner stream key moves into `SecureBytes`; the KeePassXC fixtures (item 48); the mutation fuzz harness (item 49); the coverage gate (item 56); the 5,000-entry memory measurement (item 57). Done first because step 4 changes the attachment pool, and its tests need the attachment fixture and the fuzz harness.
+    *   **Step 2, custom fields** (Decision 16, CUJ 9).
+    *   **Step 3, groups** (Decision 15, CUJ 7).
+    *   **Step 4, attachments** (Decisions 13 and 14, CUJs 6 and 8). Cannot start until `kxc-argon2d-aes-entries.kdbx` exists (item 48).
+    *   **Step 5, signed release** (Decision 17).
+    *   Each step ends with `swift build -c release`, `swift test`, the app build with warnings as errors, and its manual checks in the Verification Plan passing.
 
 Mechanical choices made here (no owner decision needed): names follow Decision 12; tests use Swift Testing (`import Testing`); app sources live in `App/` because the app is an Xcode target, not an SPM target. KDBX 3.1 files are rejected with the Decision 11 message. Signing follows Decision 10 (Developer ID, notarized).
 
@@ -415,11 +554,10 @@ Mechanical choices made here (no owner decision needed): names follow Decision 1
 
 ##### 9. `SecureBytes.swift` (Create)
 *   **Type / Scope**: Memory primitive.
-*   **Proposed Changes**: `final class SecureBytes: @unchecked Sendable` backed by a slice of a shared `SecureArena`. API: `init(count:)`, `init(copying: some Collection<UInt8>)`, `withUnsafeBytes`, `withUnsafeMutableBytes`, `wipe()`. `deinit` calls `memset_s` and returns its slice to the arena. No `description`, no `Codable`. `@unchecked Sendable` is sound only because each instance is immutable after creation except through `wipe()`, and all arena bookkeeping is locked (item 10).
+*   **Proposed Changes**: `final class SecureBytes: @unchecked Sendable` backed by its own allocation (the `SecureArena` of item 10 was not built; see item 10). API: `init(count:)`, `init(copying: some Collection<UInt8>)`, `withUnsafeBytes`, `withUnsafeMutableBytes`, `wipe()`. `deinit` calls `memset_s` and frees the buffer. No `description`, no `Codable`. `@unchecked Sendable` is sound only because each instance is immutable after creation except through `wipe()`, and it has no shared bookkeeping.
 
-##### 10. `SecureArena.swift` (Create)
-*   **Type / Scope**: Locked memory allocator.
-*   **Proposed Changes**: Allocates 64 KB page-aligned slabs with `mmap`, calls `mlock` once per slab (best effort: on `ENOMEM`/`EPERM` the slab stays unlocked and a flag is logged once), hands out slices with a free list, and wipes freed slices. The slab table and free list are guarded by one `OSAllocatedUnfairLock`, because allocation and release happen on the key-derivation task, `VaultActor`, and the main actor. `wipeAll()` takes the same lock and is called on lock.
+##### 10. `SecureArena.swift` (Dropped)
+*   **Type / Scope**: Locked memory allocator. Not built and dropped in Phase 4: `SecureBytes` allocates each buffer separately without `mlock`, and lock wipes secrets by releasing the document, whose `SecureBytes` wipe in `deinit`.
 
 ##### 11. `KDBXError.swift` (Create)
 *   **Type / Scope**: Error types.
@@ -497,7 +635,7 @@ Mechanical choices made here (no owner decision needed): names follow Decision 1
 
 ##### 29. `TreeEditor.swift` (Create, Phase 3)
 *   **Type / Scope**: Edits.
-*   **Proposed Changes**: `setField`, `addEntry`, `deleteEntry` (moves to Recycle Bin group if enabled, otherwise adds a `DeletedObjects` record), `moveEntry` (sets `PreviousParentGroup` for KDBX 4.1). Before any entry edit: copy the entry node without its `History` into `History`, set `Times/LastModificationTime`, trim by `HistoryMaxItems` and `HistoryMaxSize`. Phase 3 does not add, remove, or replace attachments: binary references (`<Binary><Value Ref="n"/>`) in the XML index into the inner-header attachment pool, and the writer emits that pool unchanged, so the indexes stay valid. Attachment editing is a later change that must rebuild the pool and renumber references together.
+*   **Proposed Changes**: `setField`, `addEntry`, `deleteEntry` (moves to Recycle Bin group if enabled, otherwise adds a `DeletedObjects` record), `moveEntry` (sets `PreviousParentGroup` for KDBX 4.1). Before any entry edit: copy the entry node without its `History` into `History`, set `Times/LastModificationTime`, trim by `HistoryMaxItems` and `HistoryMaxSize`. Phase 3 does not add, remove, or replace attachments: binary references (`<Binary><Value Ref="n"/>`) in the XML index into the inner-header attachment pool, and the writer emits that pool unchanged, so the indexes stay valid. Attachment editing is a later change that must rebuild the pool and renumber references together (Phase 4, Decision 13).
 
 ##### 30. `EntryReference.swift` (Create)
 *   **Type / Scope**: Display and search projection.
@@ -565,22 +703,197 @@ Mechanical choices made here (no owner decision needed): names follow Decision 1
 
 ##### 44. `Tests/LatchkeeCoreTests/` (Create)
 *   **Type / Scope**: Unit tests.
-*   **Proposed Changes**: `HeaderTests`, `KeyDerivationTests` (Argon2 RFC 9106 vectors, AES-KDF vector), `CipherTests` (RFC 7539 ChaCha20, Salsa20 vectors, AES-CBC), `ZlibCodecTests` (valid, bad CRC, bomb limit), `InnerHeaderTests`, `CompositeKeyTests` (all four keyfile kinds), `ReaderFixtureTests` (every fixture opens or throws the expected `KDBXError`), `SecureArenaTests` (wipe on free, behaviour when `mlock` fails), `RoundTripTests` (Phase 3: open → save unchanged → re-open → node trees equal), `XMLTreeWriterTests` (escaping, attribute order, control characters).
+*   **Proposed Changes**: `HeaderTests`, `KeyDerivationTests` (Argon2 RFC 9106 vectors, AES-KDF vector), `CipherTests` (RFC 7539 ChaCha20, Salsa20 vectors, AES-CBC), `ZlibCodecTests` (valid, bad CRC, bomb limit), `InnerHeaderTests`, `CompositeKeyTests` (all four keyfile kinds), `ReaderFixtureTests` (every fixture opens or throws the expected `KDBXError`), `SecureBytesTests` (wipe on free), `RoundTripTests` (Phase 3: open → save unchanged → re-open → node trees equal), `XMLTreeWriterTests` (escaping, attribute order, control characters).
 
 ##### 45. `Tests/LatchkeeCoreTests/MutationFuzzTests.swift` (Create)
-*   **Type / Scope**: Fuzz-style tests.
-*   **Proposed Changes**: libFuzzer is not available in Xcode's toolchain and `LatchkeeCore` uses CommonCrypto, so it cannot be fuzzed on Linux. Instead, a seeded mutation harness: for each fixture, 10,000 iterations of bit flips, truncations, and length-field changes fed to `KDBX4Header`, `KDBX4BlockStream`, `InnerHeader`, `ZlibCodec`, and `KDBX4XMLParser`; pass = no crash, only `KDBXError`. Random XML trees written by `XMLTreeWriter` must re-parse to the same tree. Iterations raised to 1,000,000 in a nightly scheme.
+*   **Type / Scope**: Fuzz-style tests. libFuzzer is not available in Xcode's toolchain, so a seeded mutation harness is used instead. Specified in Phase 4 item 49, which replaces the earlier plan.
 
 ##### 46. `Tests/LatchkeeModelTests/TreeEditorTests.swift`, `Tests/LatchkeeSecurityTests/PasteboardServiceTests.swift`, `Tests/LatchkeeSearchTests/SearchIndexTests.swift` (Create)
 *   **Type / Scope**: Unit tests.
 *   **Proposed Changes**: History copy and trimming, `DeletedObjects`, `PreviousParentGroup`; pasteboard types, `changeCount` rule, clear on lock; search ranking and the 5 ms / 5,000-entry benchmark.
 
+#### Phase 4
+
+Each step's pull request lists the items it touches; an item that spans steps says which part belongs to which step. Existing tests that a step breaks are named in item 55.
+
+##### 47. `Sources/LatchkeeCore/SecureBytes.swift`, `ByteReader.swift`, `InnerHeader.swift`, `InnerStream.swift`, `ChaCha20.swift`, `CipherEngine.swift` (Modify, steps 1 and 4)
+*   **Type / Scope**: Secret handling and the attachment pool.
+*   **Proposed Changes**:
+    *   **Step 1:**
+        *   `SecureBytes` gains `public init<E: Error>(count: Int, fill: (UnsafeMutableRawBufferPointer) throws(E) -> Void) throws(E)`, which runs `fill` once over the new buffer. Instances stay immutable after creation, so the `@unchecked Sendable` reasoning in item 9 still holds. Inside `LatchkeeCore`, the existing internal `withUnsafeMutableBytes` may be used instead.
+        *   `ByteReader` gains `readSecure(_ count:) -> SecureBytes`, which copies from the payload without an intermediate array. `InnerHeader(parsing:)` reads each field's id and length first, then reads the value with `readSecure` for field `0x02` (and, in step 4, for flagged `0x03` items) and with `read` otherwise.
+        *   `InnerHeader.streamKey` becomes `SecureBytes`; `serialize()` writes it through `withUnsafeBytes`. The comment "Moves into SecureBytes with design item 9" is removed.
+        *   `InnerStream.init(cipher:key:)` takes `SecureBytes`. The SHA-512 digest is copied into an array that is wiped after the cipher is set up; the `SHA512.Digest` value itself cannot be wiped. Salsa20 stays unsupported and keeps throwing as today.
+        *   `ChaCha20` gains `mutating func wipe()`, which zeroes `state`, and `refill` zeroes its working copy `x` before returning. `InnerStream.wipe()` calls it; the parser and tree writer call `InnerStream.wipe()` when they finish, and `CipherEngine` calls `ChaCha20.wipe()` after the payload cipher.
+    *   **Step 4:**
+        *   `InnerHeader.Binary` becomes `flags: UInt8` plus `content: Content`, where `enum Content { case protected(SecureBytes), plain([UInt8]) }`, with `size` and `isProtected`. `serialize()` writes either form.
+        *   `public mutating func addProtectedBinary(_ bytes: SecureBytes) -> Int` appends `.protected` with flags `0x01` and returns its index. It does not look for equal content (Decision 13).
+*   **Why**: Goal 9 (the stream key decrypts every protected field and is still an ordinary array) and Decision 14.
+
+##### 48. `Tests/LatchkeeCoreTests/Fixtures/` and `Fixtures/README.md` (Modify, step 1)
+*   **Type / Scope**: Test databases.
+*   **Proposed Changes**: `keepassxc-cli` 2.8.0 only makes KDBX 3.1 files, so the owner makes every fixture below in the KeePassXC app, with the README's names and its ≈100 ms key-derivation cost:
+    *   `kxc-argon2d-aes-entries.kdbx`, extended from its README row: the two entries from the KDBX 3.1 fixture in two groups; an entry edited once so it has History; a protected custom field "Recovery code"; `server.crt` on one entry; one file attached to both entries; a file attached and then removed, so that only History refers to it; one custom icon. **Step 4 cannot start until this file exists.**
+    *   `kxc-argon2id-chacha20.kdbx`, `kxc-aeskdf-kdbx4.kdbx`, `kxc-uncompressed.kdbx`, the four `kxc-keyfile-*.kdbx` files, and `kxc-twofish.kdbx`, as their README rows describe.
+    *   The README moves each row to "Present" when the file exists and records the flags byte of each attachment, read with `FixtureCatalog.attachmentFlags(_:)` (item 55).
+    *   `kp2-aeskdf-aes.kdbx`, `strongbox-argon2id.kdbx`, and `keepassium-argon2id-chacha20.kdbx` stay under "Still needed" (Question 6).
+*   **Why**: Goal 9. The writer has never seen attachments, History, or custom icons from a real client.
+
+##### 49. `Tests/LatchkeeCoreTests/MutationFuzzTests.swift` (Create, step 1)
+*   **Type / Scope**: Fuzz-style tests. Replaces the plan in item 45.
+*   **Proposed Changes**:
+    *   The suite is `.serialized`. It fuzzes every fixture that `FixtureCatalog` (item 55) marks as opening.
+    *   For each, the existing `RealFixture` helper (`KDBX4BlockStreamTests.swift`) is generalized to take a fixture and its key: it opens the file once, which runs key derivation once, and keeps the derived `PayloadKeys` and each stage's valid input. Key derivation never runs on mutated input.
+    *   Five stages are fuzzed by calling them directly with a mutated copy of their valid input: `KDBX4Header(parsing:)`, `KDBX4BlockStream.read` with the fixed keys, `ZlibCodec.decompressPayload`, `InnerHeader(parsing:)`, and `KDBX4XMLParser.parse`. Mutations (bit flips, truncations, length-field changes) come from a seeded generator.
+    *   Before each case, the test writes the fixture, stage, and seed to `.build/fuzz-current-case`, with the path built from `#filePath`. A trap that kills the process still leaves the case on disk, and CI prints the file when the test step fails.
+    *   `LATCHKEE_FUZZ_ITERATIONS` is the count per fixture per stage, default 2,000. The step 1 pull request measures the suite's CI time and lowers the default if the CI job would pass 15 minutes.
+    *   It passes when every case returns or throws `KDBXError`.
+    *   Round-trip property, 1,000 cases: a random tree written by `XMLTreeWriter` re-parses to an equal tree. Generator rules: ASCII element names; unique attributes in name order and no `Protected` attribute; text only on leaf nodes, non-empty, from characters XML 1.0 allows; `.protected` content with random bytes; depth under 256.
+    *   Large runs are local: `LATCHKEE_FUZZ_ITERATIONS=200000 swift test --filter MutationFuzzTests`.
+*   **Why**: Goal 9. The parser reads untrusted files.
+
+##### 50. `Sources/LatchkeeModel/TreeEditor.swift` and `Entry.swift` (Modify, steps 2–4)
+*   **Type / Scope**: Edits.
+*   **Proposed Changes**:
+    *   **Step 2:**
+        *   The `updateEntry` closure becomes `(inout EntryChanges) throws(TreeEditError) -> Void`.
+        *   `EntryChanges.renameField(_ old: String, to new: String) throws(TreeEditError)` changes `<Key>` in place. It throws `invalidFieldName` when the new name breaks Decision 16 or either name is a standard field.
+        *   `setField` and `removeField` are unchanged.
+        *   `Entry.standardKeys` becomes `public`, so the form uses the same list.
+    *   **Step 3:**
+        *   `addGroup(to parent: UUID, name: String) throws(TreeEditError) -> UUID`: a new UUID, `IconID` 48, and `newTimes`; appended as the parent's last child.
+        *   `updateGroup(_ id: UUID, name: String, notes: String, iconID: Int) throws(TreeEditError)`, with the Decision 15 rules for `CustomIconUUID` and `<Notes>`; sets `LastModificationTime`.
+        *   `moveGroup(_ id: UUID, to parent: UUID) throws(TreeEditError)`, which sets `LocationChanged` and, in KDBX 4.1, `PreviousParentGroup` before `Times`, as `moveEntry` does.
+        *   `deleteGroup(_ id: UUID) throws(TreeEditError)` and `emptyRecycleBin() throws(TreeEditError)`, with the Decision 15 rules. `TreeEditError` gains `invalidMove` and `cannotDelete`.
+        *   `isInside(_ id: UUID, group: UUID) -> Bool` moves here from `VaultModel.isInGroup` and replaces the direct-parent check in `isInRecycleBin`. This fixes a mismatch: today the UI treats an entry in a subgroup of the bin as a permanent delete, but `deleteEntry` moves it again.
+        *   `recordDeletion(of:time:)` gains a `time:` parameter so one delete shares one time. `ensureRecycleBin` and `newTimes` are reused.
+    *   **Step 4:**
+        *   `appendProtectedBinary(_ bytes: SecureBytes) -> Int` calls `document.innerHeader.addProtectedBinary` and returns the index. It does not touch any entry.
+        *   `EntryChanges.addAttachment(name: String, ref: Int) throws(TreeEditError)` inserts `<Binary><Key>name</Key><Value Ref="n"/></Binary>` after the existing `<String>` and `<Binary>` elements and before `AutoType` and `History`. It throws the new `TreeEditError.duplicateAttachmentName` if the name is taken. `EntryChanges.removeAttachment(_ name: String)` removes one.
+        *   `addEntry` gains a trailing `(inout EntryChanges) throws(TreeEditError) -> Void` closure, applied before the entry is inserted, so a new entry with fields or attachments gets no History version.
+        *   `estimatedSize` takes `[InnerHeader.Binary]` and reads `size`.
+*   **Why**: Goals 10–12. One form save stays one `updateEntry` call and one History version (the `EntryChanges` contract).
+
+##### 51. `App/Views/EntryEditorView.swift`, `App/Views/EntryDetailView.swift`, `App/Views/VaultSplitView.swift` (Modify, steps 2 and 4)
+*   **Type / Scope**: UI.
+*   **Proposed Changes**:
+    *   **Step 2, sheet binding:** `EntryEditorView` edits `model.editingEntry` through a binding instead of its own `@State` copy (today `VaultSplitView` passes the form in and the view copies it). Every keystroke and every added file is then in the model's copy, which is what auto-lock commits.
+    *   **Step 2, fields:** `EntryForm` gains `fields: [FieldRow]` (original name or nil, name, value `String`, protected flag), seeded from `Entry.customFields`. A Fields section shows each row as a name field, a value field (`SecureField` when protected), a protect toggle, and a remove button, with Add Field below. Errors appear under the row: "Enter a field name.", "Another field is already named “X”.", "“X” is a standard field name.", and "Rename one of these fields first; two fields can't swap names in one edit." Done is disabled while any row has an error.
+    *   **Step 4, editor:** an Attachments section lists each file with its name, size, and a Remove button, plus Add File… (`NSOpenPanel`, several files) and a drop target. Pending adds are `SecureBytes` in the form and are released, and so wiped, when the form is cancelled. Names are made unique with " (2)" as they are added. The 10 MiB warning appears as a line under the file's row.
+    *   **Step 4, inspector:** the existing Attachments section (driven by `Entry.attachments`) gains Export… on each row. For an attachment of 1 byte to 64 KiB that decodes as UTF-8, a monospaced `Text` without `.textSelection` appears below the row, with a Copy button (Decision 14). The row creates the `String` when it appears and drops it when it disappears.
+*   **Why**: Goals 10 and 12, CUJs 6, 8, and 9.
+
+##### 52. `App/Views/VaultSplitView.swift`, `App/Views/GroupEditorView.swift`, `project.yml`, `Latchkee.xcodeproj` (Modify / Create, step 3)
+*   **Type / Scope**: UI.
+*   **Proposed Changes**:
+    *   **Sidebar context menu:** New Group, Edit Group…, Delete Group, and, on the bin, Empty Recycle Bin…, each disabled where Decision 15 refuses it.
+    *   **Confirmation:** a permanent delete or Empty Recycle Bin asks "Delete N groups and M entries permanently? This can't be undone." with Delete and Cancel.
+    *   **Drag:** entry rows and sidebar groups are `.draggable` with `VaultItemRef`, a `Codable`, `Transferable` enum (`entry(UUID)`, `group(UUID)`) using the exported type `io.github.ram-govi.latchkee.item`, declared under `UTExportedTypeDeclarations` in `project.yml`; the regenerated project is committed. Sidebar groups and "All Entries" use `.dropDestination(for: VaultItemRef.self)`. The payload closure stores the item in `VaultModel.draggingItem`, which is replaced when the next drag starts and cleared by every drop. A group highlights only when `model.canDrop(on:)` is true, and the drop action checks `canDrop` again before moving.
+    *   **`GroupEditorView` (Create):** a sheet with Name (required), Notes, and an icon picker over the standard KeePass icons from `KeePassIcon` (item 60); Cancel and Done.
+*   **Why**: Goal 11, CUJ 7.
+
+##### 53. `App/VaultModel.swift` and `App/LatchkeeApp.swift` (Modify, steps 2–4)
+*   **Type / Scope**: App state and menus.
+*   **Proposed Changes**:
+    *   **Step 2:** inside its one `updateEntry` call, `commit(_:)` applies field removals, then renames, then values, then the standard fields. A new `TreeEditError` case gets its own message instead of today's "it no longer exists". Auto-lock commits an open form only when Done would be enabled; a form with errors is discarded.
+    *   **Step 3:**
+        *   `VaultModel` gains `addGroup`, `editingGroup: GroupForm?`, `commitGroup`, `moveItem(_:to:)`, `deleteGroup`, `emptyRecycleBin`, `draggingItem`, and `canDrop(on:)`. Each edit runs through `apply`, so "Edited" and the unsaved-change prompts work. `isInGroup` moves to `TreeEditor` (item 50).
+        *   An open group sheet is handled like an open entry sheet in three places: the quit check in `LatchkeeApp.swift` (`hasUnsavedChanges || editingEntry`), `resolveUnsavedChanges` when closing, and auto-lock, which commits a valid group form and discards an invalid one.
+        *   Menus: File › New Group (`⇧⌘N`), enabled when unlocked and the target group is not inside the bin. Edit › Edit Group…, enabled when a group is selected. Edit › Delete Group, enabled when the selected group is not the root, the bin, or a group containing the bin. Edit › Empty Recycle Bin…, enabled when the bin exists and has children. The existing entry Delete command is unchanged and does not apply to groups.
+    *   **Step 4:**
+        *   `addAttachments(_ urls:)` reads each file into `SecureBytes` (Decision 14) and appends it to `editingEntry`, renaming duplicates.
+        *   `commit(_:)` first calls `TreeEditor.appendProtectedBinary` for each pending file, then makes its one `updateEntry` call, which also applies `addAttachment(name:ref:)` and `removeAttachment`. A new entry uses `addEntry`'s closure instead.
+        *   `exportAttachment(entry:name:)` shows `NSSavePanel`, makes one `Data` copy, and calls `write(to:)` without options.
+        *   `save` installs the in-memory document, not the compacted copy, as today (Decision 13). `KDBXError.payloadTooLarge` shows the Decision 14 message.
+*   **Why**: Goals 10–12. Every command needs a menu path (macOS convention).
+
+##### 54. `project.yml`, `Latchkee.xcodeproj`, `scripts/release.sh`, `scripts/ExportOptions.plist`, `README.md` (Modify / Create, step 5)
+*   **Type / Scope**: Distribution.
+*   **Proposed Changes**:
+    *   **`project.yml`:** the Info.plist versions come from `$(MARKETING_VERSION)` and `$(CURRENT_PROJECT_VERSION)`, with base values 0.1.0 and 1. A `configs: Release:` block sets manual signing with "Developer ID Application" and the profile "Latchkee Developer ID". Debug is unchanged. The regenerated project is committed.
+    *   **`ExportOptions.plist`:** method `developer-id`, the team ID from `project.yml`, manual signing, the Developer ID Application certificate, and the profile "Latchkee Developer ID" for `io.github.ram-govi.latchkee`.
+    *   **`release.sh`:** stops unless the working tree is clean and `HEAD` has a `vX.Y.Z` tag. It then regenerates the project; archives with `-project Latchkee.xcodeproj` to `build/Latchkee.xcarchive`, passing the tag's version and `git rev-list --count HEAD` as the build number; exports to `build/export`; builds `build/Latchkee-X.Y.Z.dmg` with `hdiutil`; signs it with `codesign --timestamp`; notarizes it with `notarytool --keychain-profile latchkee-notary --wait`; staples it; and fails unless `spctl -a -t open --context context:primary-signature -v` (stderr captured) reports `accepted` and `source=Notarized Developer ID`.
+    *   **`README.md`:** the Decision 12 tagline, requirements (macOS 14), how to build and test, the fixture password convention, the Non-Goals, how to run `release.sh`, and one-time release setup: install the Developer ID Application certificate; create a Developer ID provisioning profile named "Latchkee Developer ID" for `io.github.ram-govi.latchkee` with `keychain-access-groups`; run `xcrun notarytool store-credentials latchkee-notary`.
+*   **Why**: Goal 13, Decision 17. Item 6 called for a README that was never written.
+
+##### 55. `Tests/LatchkeeCoreTests/FixtureCatalog.swift` (Create) and existing tests (Modify, steps 1–4)
+*   **Type / Scope**: Unit tests. Each entry is a statement the test checks.
+*   **Proposed Changes**:
+    *   **Step 1:**
+        *   `FixtureCatalog` lists each fixture with its password (or none), its keyfile (or none), and its expected result: opens, or the `KDBXError` it throws (`kxc-twofish.kdbx`, the KDBX 3.1 file). It also provides `attachmentFlags(_:)`.
+        *   `XMLTreeWriterTests`, `KDBX4XMLParserTests`, and `ModelViewTests` build `InnerStream` keys as `[UInt8]`; they pass `SecureBytes` instead.
+        *   Every catalog fixture that exists gives its expected result; one that does not exist is skipped with `.enabled(if:)`, not failed.
+        *   For every fixture that opens: open → save unchanged → re-open gives a tree equal to the original, ignoring `Value@Ref`, and every `<Binary>` in an entry or History resolves to identical bytes.
+    *   **Step 2, `TreeEditorTests`:** renaming to an empty, duplicate, or standard name throws `invalidFieldName`; renaming a standard field throws; a field named "password" next to "Password" is allowed; renaming keeps the field's position; removing A and renaming B to A in one commit succeeds; `addEntry` with only standard fields still works; a protected field saves and re-opens as protected; one form save adds one History version.
+    *   **Step 3, `TreeEditorTests`:**
+        *   moving a group into itself, into a descendant, and moving the root or the bin each throw `invalidMove`; deleting the root, the bin, or a group containing the bin throws `cannotDelete`; emptying a missing bin throws `cannotDelete`;
+        *   `addGroup` creates a group with `IconID` 48 under the parent; `updateGroup` changes `LastModificationTime` and a standard icon removes `CustomIconUUID`;
+        *   deleting a group outside the bin moves it into the bin; deleting a group two levels inside the bin removes it permanently; deleting an entry in a subgroup of the bin removes it permanently;
+        *   a permanent delete of a nested group adds one `DeletedObjects` record per group and entry, all with the same time;
+        *   emptying the bin leaves it with no children;
+        *   `PreviousParentGroup` is written for KDBX 4.1 and not for 4.0; moving to the current parent changes nothing;
+        *   a permanently deleted group named in `Meta/LastSelectedGroup` is replaced by the all-zero UUID.
+    *   **Step 4:**
+        *   `InnerHeaderTests` (which builds `.init(flags:data:)`) and `TreeEditorTests` (which passes sizes to `estimatedSize`) move to the new `Binary` and `estimatedSize` forms.
+        *   `TreeEditorTests`: adding an attachment appends a protected pool item even when an equal unflagged item exists; adding a taken name throws `duplicateAttachmentName`; a new attachment goes after existing ones; one commit with two files and a field change adds one History version; a new entry created with attachments has no History; removing an attachment keeps the reference in the new History version.
+        *   `InnerHeaderTests`: a flagged item parses as `.protected` and re-serializes byte-identical; once the last `KDBX4Document` holding it is released (what lock does), a weak reference to the item's `SecureBytes` is nil, so its `deinit` has wiped it.
+        *   `KDBX4WriterTests`: a document whose payload would pass 512 MiB throws `payloadTooLarge` (tested by lowering the limit through an internal parameter).
+*   **Why**: Goals 8–12.
+
+##### 56. `.github/workflows/ci.yml` (Modify, step 1)
+*   **Type / Scope**: CI.
+*   **Proposed Changes**:
+    *   Build and Test run with `--enable-code-coverage`.
+    *   A Coverage step reads the JSON at `swift test --show-codecov-path` and, with `jq`, sums covered and total lines (`.data[0].files[].summary.lines`) for files under `Sources/LatchkeeCore/` and under `Sources/LatchkeeSecurity/`.
+    *   The gate is each module's current coverage, measured and recorded here in the step 1 pull request, capped at 85%. If a baseline is below 85%, raising it is a follow-up.
+    *   When the Test step fails, a step prints `.build/fuzz-current-case` if it exists.
+*   **Why**: Goal 9. The 85% target has never been measured.
+
+##### 57. `Tests/LatchkeeCoreTests/LargeDatabaseTests.swift` (Create, step 1)
+*   **Type / Scope**: Opt-in generator for the memory measurement.
+*   **Proposed Changes**:
+    *   Runs only when `LATCHKEE_LARGE_DB_PATH` is set. It opens `kxc-argon2d-aes.kdbx`, replaces its root with a hand-built `KDBXNode` tree of 5,000 entries in 20 groups (each with a title, user name, password, URL, 200 characters of notes, and two History versions), and saves it to that path with `KDBX4WriterTests.fastArgon2` and password `test`.
+    *   The owner opens it in a Release build, unlocks, waits 10 seconds, and runs `footprint Latchkee`. The `phys_footprint` value is recorded under Performance & Latency. Over 50 MB, step 2 does not start until the cause is found and fixed (Question 8).
+*   **Why**: Goal 9. Measuring the app includes SwiftUI and the search index, which a test process would not.
+
+##### 58. `Sources/LatchkeeCore/AttachmentCompactor.swift` (Create, step 4)
+*   **Type / Scope**: Core.
+*   **Proposed Changes**: `enum AttachmentCompactor` with `static func compact(root: KDBXNode, binaries: [InnerHeader.Binary]) -> (KDBXNode, [InnerHeader.Binary])`, the pure function described in "Phase 4 Changes to the Pipeline".
+*   **Why**: Decision 13.
+
+##### 59. `Sources/LatchkeeCore/KDBX4Writer.swift`, `KDBX4Reader.swift`, `KDBX4XMLParser.swift`, `XMLTreeWriter.swift`, `KDBXError.swift` (Modify, steps 1 and 4)
+*   **Type / Scope**: Core.
+*   **Proposed Changes**:
+    *   **Step 1:** `KDBX4Writer.serialize` generates the new 64-byte stream key with `SecureBytes(count:fill:)` and `SecRandomCopyBytes`, throwing `randomGenerationFailed` on a bad status as `randomBytes` does today. The two `InnerStream(cipher:key:)` call sites in the parser and tree writer pass `SecureBytes` and call `wipe()` when done.
+    *   **Step 4:** `KDBX4Document.innerHeader` becomes `var`, so `TreeEditor` can append to the pool. `serialize` keeps its signature and return type (`Data`); it compacts a local copy with `AttachmentCompactor` before writing and throws the new `KDBXError.payloadTooLarge` when the decompressed payload would exceed `ZlibCodec.defaultMaxOutput`.
+*   **Why**: Goal 9 and Decisions 13 and 14.
+
+##### 60. `App/Views/KeePassIcon.swift` (Modify, step 3)
+*   **Type / Scope**: UI.
+*   **Proposed Changes**: The private `symbols` table becomes an internal list the icon picker can show. The picker shows each icon ID once, even where two IDs share a symbol ("folder" for 4 and 48, "archivebox" for 36 and 50).
+*   **Why**: Item 52's icon picker.
+
+##### 61. `Sources/LatchkeeModel/Vault.swift`, `Group.swift`, `Entry.swift` (Modify, step 4)
+*   **Type / Scope**: Model views.
+*   **Proposed Changes**: `binarySizes: [Int]` is replaced by `binaries: [InnerHeader.Binary]`, passed from `Vault` to `Group` to `Entry`. The existing `Entry.attachments: [AttachmentMetadata]` is kept and reads its size from `binaries`. `Entry` gains `attachmentContent(named:) -> InnerHeader.Binary.Content?` for the inspector and Export.
+*   **Why**: Goal 12. The views carry only sizes today, not bytes.
+
+##### 62. `Tests/LatchkeeCoreTests/AttachmentCompactorTests.swift` (Create, step 4)
+*   **Type / Scope**: Unit tests.
+*   **Proposed Changes**: Two items with equal bytes become one; an item referenced only from History survives; an unreferenced item is dropped; a `<Binary>` whose `Ref` is out of range is removed; a `<Binary>` with no `Ref` is unchanged; a merged item is protected if either source was; new indexes follow first use (each entry, then its History); compacting the result again returns an equal document.
+*   **Why**: Decision 13.
+
+##### 63. `docs/designs/latchkee.md` (Modify, steps 1–5)
+*   **Type / Scope**: Design.
+*   **Proposed Changes**: Step 1 records the coverage baseline (item 56) and the memory number (Performance & Latency) and marks item 48's fixtures as made. Each step updates Known Limits and Open Questions if its work changes them.
+*   **Why**: Keeps the design true to what is built.
+
 ### Verification Plan
 
-*   **Compilation/Build**: `swift build -c release` and `xcodebuild -scheme Latchkee -configuration Release build` with strict concurrency and warnings as errors.
-*   **Unit Tests**: `swift test --parallel`; nightly `xcodebuild test -scheme LatchkeeFuzz` for the 1,000,000-iteration run.
+*   **Compilation/Build**: `swift build -c release` and `xcodebuild -project Latchkee.xcodeproj -scheme Latchkee -configuration Release CODE_SIGNING_ALLOWED=NO build` with strict concurrency and warnings as errors. From Phase 4 step 5, `scripts/release.sh` on a tagged commit.
+*   **Unit Tests**: `swift test --parallel`, including `MutationFuzzTests` at its default count. Large fuzz runs are local (item 49).
 *   **Static Analysis & Linting**: `swift-format lint --recursive Sources App Tests`; Xcode Analyze on the app target.
-*   **Test Coverage Requirement**: ≥ 85% line coverage for `LatchkeeCore` and `LatchkeeSecurity`, reported by `swift test --enable-code-coverage`.
+*   **Test Coverage Requirement**: line coverage of `LatchkeeCore` and `LatchkeeSecurity` at or above the gate in item 56 (target 85%), enforced in CI from Phase 4 step 1.
 *   **Manual / Integration (each phase gate)**:
     1. Open every fixture; unsupported ones show the expected message.
     2. Unlock with password + each keyfile kind; Cancel during a slow Argon2 run returns to the unlock screen.
@@ -590,6 +903,12 @@ Mechanical choices made here (no owner decision needed): names follow Decision 1
     6. Save on each storage type: local APFS folder, OneDrive folder under `~/Library/CloudStorage`, and the owner's NFS mount. For each: the save succeeds, the bookmark still resolves after relaunch, a backup appears, and killing the app during the write (via a debug delay) leaves the old file intact.
     7. Change the file from another machine (NFS) and from OneDrive's web UI; the app shows the conflict sheet on activation and refuses to save over it.
     8. Phase 3 round-trip: save each fixture unchanged and open it in KeePassXC and KeePass 2.x; no data is missing.
+    9. Phase 4 memory (item 57): `footprint Latchkee` with the 5,000-entry database unlocked reports `phys_footprint` under 50 MB, and the number is recorded under Performance & Latency.
+    10. CUJ 9: add a protected field "Recovery code" and save. Pass: the KeePassXC app shows the field under Advanced with its value hidden.
+    11. CUJ 6: attach `server.crt` and `license.txt` and save. Pass: for each file, `keepassxc-cli attachment-export <db> <entry> <name> out` followed by `cmp <name> out` exits 0; the inspector shows the license text; after Copy, Maccy does not record it. Then create a marker file, Export `server.crt` to an empty folder, and run `find ~/Library/Containers/io.github.ram-govi.latchkee/Data/tmp ~/Library/Containers/io.github.ram-govi.latchkee/Data/Library/Caches <chosen folder> -type f -newer <marker>`. Pass: it lists only the exported file.
+    12. CUJ 8: attach `old.key`, 256 KiB of random bytes, and save; then remove it and save. Pass: the KeePassXC app shows `old.key` in the entry's History. Edit the entry more times than `HistoryMaxItems` and save. Pass: the KeePassXC app no longer lists `old.key` in the entry or its History, and the file is at least 200 KiB smaller than before the extra edits.
+    13. CUJ 7: copy the database to `older.kdbx`; create nested groups, move entries and groups, delete a group, empty the bin, and save. Pass: the KeePassXC app shows the same tree; after `keepassxc-cli merge <saved> older.kdbx`, `keepassxc-cli ls -R <saved>` lists none of the deleted groups or entries.
+    14. Phase 4 step 5: `release.sh` succeeds, which includes its `spctl` check. Pass: in a fresh macOS user account, the app opens with no Gatekeeper warning, and Touch ID enrollment and unlock work.
 
 --------------------------------------------------------------------------------
 
