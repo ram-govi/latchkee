@@ -77,10 +77,18 @@ final class VaultModel {
     private(set) var hasExternalChange = false
     /// Shown when the file changed on disk while there are unsaved edits.
     var showsConflictSheet = false
-    /// Set by editing (next step); decides between the banner and the sheet.
-    var hasUnsavedChanges = false
+    /// Edits not yet written to disk (Decision 9). Decides between the banner
+    /// and the conflict sheet, and whether closing asks to save.
+    private(set) var hasUnsavedChanges = false
+    /// The working copy of the tree; edits change it, Save writes it.
+    private var editor: TreeEditor?
+    /// The document as loaded or last saved, for Discard.
+    private var savedDocument: KDBX4Document?
+    /// The entry being edited or created; non-nil shows the editor sheet.
+    var editingEntry: EntryForm?
+    private(set) var isSaving = false
     @ObservationIgnored
-    private lazy var autoLock = AutoLockService { [weak self] in self?.lock() }
+    private lazy var autoLock = AutoLockService { [weak self] in self?.autoLockFired() }
     private var index: SearchIndex?
     private var entryIDsByGroup: [UUID: Set<UUID>] = [:]
     private var unlockTask: Task<Void, Never>?
@@ -100,7 +108,15 @@ final class VaultModel {
 
     // MARK: Choosing and unlocking
 
+    /// Asks to save unsaved edits first, then shows the open panel.
     func chooseDatabase() {
+        Task {
+            guard await resolveUnsavedChanges() else { return }
+            showOpenPanel()
+        }
+    }
+
+    private func showOpenPanel() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "kdbx") ?? .data]
         panel.allowsMultipleSelection = false
@@ -279,8 +295,18 @@ final class VaultModel {
         unlockTask?.cancel()
     }
 
-    /// - Parameter keepingSelection: after a save, keep the user's place.
+    /// Makes `vault` the open, saved state: the editor starts from it and there
+    /// are no unsaved edits.
+    /// - Parameter keepingSelection: after a save or reload, keep the user's place.
     private func install(_ vault: Vault, keepingSelection: Bool = false) async {
+        savedDocument = vault.document
+        editor = TreeEditor(document: vault.document)
+        hasUnsavedChanges = false
+        await rebuild(vault, keepingSelection: keepingSelection)
+    }
+
+    /// Rebuilds the lists and search index for `vault`.
+    private func rebuild(_ vault: Vault, keepingSelection: Bool) async {
         let index = SearchIndex(vault: vault)
         await self.index?.clear()
         self.index = index
@@ -308,6 +334,9 @@ final class VaultModel {
         index = nil
         key = nil
         fingerprint = nil
+        editor = nil
+        savedDocument = nil
+        editingEntry = nil
         monitor?.stop()
         monitor = nil
         hasExternalChange = false
@@ -356,6 +385,209 @@ final class VaultModel {
             }
         }
         await install(Vault(document: document), keepingSelection: true)
+    }
+
+    // MARK: Editing (Phase 3)
+
+    /// Where New Entry puts the entry: the selected group, or the root group
+    /// when All Entries or the recycle bin is selected.
+    private var groupForNewEntry: UUID? {
+        guard let vault else { return nil }
+        if let selectedGroupID, selectedGroupID != vault.recycleBinID { return selectedGroupID }
+        return vault.rootGroup?.id
+    }
+
+    var canAddEntry: Bool { isUnlocked && groupForNewEntry != nil }
+    var canEditSelectedEntry: Bool { selectedEntry?.id != nil }
+
+    func beginNewEntry() {
+        guard let groupID = groupForNewEntry else { return }
+        editingEntry = EntryForm(newIn: groupID)
+    }
+
+    func beginEditingSelectedEntry() {
+        guard let entry = selectedEntry else { return }
+        editingEntry = EntryForm(entry)
+    }
+
+    /// Applies the editor sheet to the working copy (not to disk). Returns false
+    /// if the entry or its group disappeared meanwhile (for example a reload).
+    @discardableResult
+    func commit(_ form: EntryForm) -> Bool {
+        guard var editor else { return false }
+        var password = Array(form.password.utf8)
+        defer { for i in password.indices { password[i] = 0 } }
+        let secret = SecureBytes(copying: password)
+        let id: UUID
+        do {
+            if let existing = form.entryID {
+                try editor.updateEntry(existing) { changes in
+                    changes.setField("Title", to: .text(form.title))
+                    changes.setField("UserName", to: .text(form.userName))
+                    changes.setField("Password", to: .protected(secret))
+                    changes.setField("URL", to: .text(form.url))
+                    changes.setField("Notes", to: .text(form.notes))
+                    changes.setTags(form.tagList)
+                }
+                id = existing
+            } else {
+                id = try editor.addEntry(to: form.groupID, title: form.title, userName: form.userName,
+                                         password: secret, url: form.url, notes: form.notes, tags: form.tagList)
+            }
+        } catch {
+            errorMessage = "The entry couldn't be saved because it no longer exists. It may have been removed by a reload."
+            editingEntry = nil
+            return false
+        }
+        editingEntry = nil
+        apply(editor, select: id)
+        return true
+    }
+
+    /// Moves the selected entry to the recycle bin, or deletes it for good when
+    /// it's already there or the bin is off.
+    func deleteSelectedEntry() {
+        guard var editor, let id = selectedEntry?.id else { return }
+        do {
+            try editor.deleteEntry(id)
+        } catch {
+            return
+        }
+        selectedEntryID = nil
+        apply(editor, select: nil)
+    }
+
+    /// True when Delete removes the selected entry for good instead of moving it
+    /// to the recycle bin; the UI asks first.
+    var deletingSelectedEntryIsPermanent: Bool {
+        guard let vault, let id = selectedEntry?.id else { return false }
+        guard let binID = vault.recycleBinID else { return true }
+        return Self.isInGroup(binID, entry: id, vault: vault)
+    }
+
+    private static func isInGroup(_ groupID: UUID, entry id: UUID, vault: Vault) -> Bool {
+        func find(_ group: Group) -> Group? {
+            if group.id == groupID { return group }
+            for child in group.groups { if let found = find(child) { return found } }
+            return nil
+        }
+        guard let root = vault.rootGroup, let bin = find(root) else { return false }
+        func contains(_ group: Group) -> Bool {
+            group.entries.contains { $0.id == id } || group.groups.contains(where: contains)
+        }
+        return contains(bin)
+    }
+
+    private func apply(_ editor: TreeEditor, select id: UUID?) {
+        self.editor = editor
+        hasUnsavedChanges = true
+        let vault = editor.vault
+        Task {
+            await rebuild(vault, keepingSelection: true)
+            if let id { selectedEntryID = id }
+        }
+    }
+
+    /// Save (⌘S). Returns false if nothing was written; the reason is shown
+    /// unless `quietly` (auto-lock reports it its own way).
+    @discardableResult
+    func saveChanges(quietly: Bool = false) async -> Bool {
+        guard let editor, hasUnsavedChanges, !isSaving else { return !hasUnsavedChanges }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await save(editor.document)
+            return true
+        } catch SaveError.changedOnDisk {
+            // The banner or conflict sheet is already showing.
+            return false
+        } catch let error as SaveError {
+            if !quietly { errorMessage = error.userMessage }
+            return false
+        } catch let error as KDBXError {
+            if !quietly { errorMessage = error.userMessage }
+            return false
+        } catch {
+            if !quietly { errorMessage = error.localizedDescription }
+            return false
+        }
+    }
+
+    /// Revert to the last saved state.
+    func discardChanges() {
+        guard let savedDocument else { return }
+        editingEntry = nil
+        Task { await install(Vault(document: savedDocument), keepingSelection: true) }
+    }
+
+    /// Asks "Save / Don't Save / Cancel" when there are unsaved edits (Decision 9).
+    /// - Returns: true when the caller may go on (saved or discarded).
+    func resolveUnsavedChanges() async -> Bool {
+        if editingEntry != nil {
+            // An open editor sheet counts as an edit the user hasn't finished.
+            NSSound.beep()
+            return false
+        }
+        guard hasUnsavedChanges else { return true }
+        let alert = NSAlert()
+        let name = databaseURL?.lastPathComponent ?? "the database"
+        alert.messageText = "Do you want to save the changes to “\(name)”?"
+        alert.informativeText = "Your changes will be lost if you don't save them."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        let dontSave = alert.addButton(withTitle: "Don't Save")
+        dontSave.hasDestructiveAction = true
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            return await saveChanges()
+        case .alertThirdButtonReturn:
+            hasUnsavedChanges = false
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Lock (⌘L) from the menu or toolbar: asks about unsaved edits first.
+    func requestLock() {
+        Task {
+            guard await resolveUnsavedChanges() else { return }
+            lock()
+        }
+    }
+
+    /// Auto-lock can't ask, so it saves first. If that fails (for example the
+    /// file changed on disk), the edits go to a recovery copy, so nothing is lost
+    /// and nothing is overwritten, and then it locks.
+    private func autoLockFired() {
+        guard isUnlocked else { return lock() }
+        if let form = editingEntry { commit(form) }
+        guard hasUnsavedChanges, let editor else { return lock() }
+        Task {
+            if await saveChanges(quietly: true) {
+                lock()
+                return
+            }
+            let message = await writeRecoveryCopy(editor.document)
+            lock()
+            errorMessage = message
+        }
+    }
+
+    private func writeRecoveryCopy(_ document: KDBX4Document) async -> String {
+        guard let key, let databaseURL else { return "Unsaved changes were lost when Latchkee locked." }
+        let backupKey = databaseID?.uuidString ?? databaseURL.lastPathComponent
+        let persistence = persistence
+        do {
+            let data = try await KDBX4Writer.serialize(document, key: key)
+            let url = try await Task.detached {
+                try persistence.saveRecovery(data, named: databaseURL.lastPathComponent, backupKey: backupKey)
+            }.value
+            return "Latchkee locked while you had changes that couldn't be saved to the database. They were saved to “\(url.lastPathComponent)” in \(url.deletingLastPathComponent().path)."
+        } catch {
+            log.error("Writing the recovery copy failed: \(String(describing: error), privacy: .public)")
+            return "Latchkee locked while you had changes that couldn't be saved, and the recovery copy failed too. The changes were lost."
+        }
     }
 
     // MARK: Outside changes
@@ -422,7 +654,7 @@ final class VaultModel {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         showsConflictSheet = false
         do {
-            let data = try await KDBX4Writer.serialize(vault.document, key: key)
+            let data = try await KDBX4Writer.serialize(editor?.document ?? vault.document, key: key)
             let persistence = persistence
             try await Task.detached { try persistence.saveCopy(data, to: url) }.value
         } catch let error as SaveError {

@@ -90,6 +90,18 @@ final class PersistenceServiceTests {
         #expect(service.backups(for: "other").isEmpty)
     }
 
+    @Test func recoveryCopiesSurvivePruning() throws {
+        let recovery = try service.saveRecovery(Data("unsaved".utf8), named: "Vault.kdbx", backupKey: "id")
+        #expect(recovery.path.contains("/id/Unsaved/Vault unsaved "))
+        var fingerprint = try FileFingerprint.read(database)
+        for version in 2...6 {
+            fingerprint = try service.save(Data("version \(version)".utf8), to: database,
+                                           expected: fingerprint, backupKey: "id")
+        }
+        #expect(service.backups(for: "id").count == 3)
+        #expect(String(decoding: try Data(contentsOf: recovery), as: UTF8.self) == "unsaved")
+    }
+
     @Test func failedBackupLeavesFileUnchanged() throws {
         // A file where the backup folder should be makes creating it fail.
         let blocked = PersistenceService(backupDirectory: root.appendingPathComponent("blocker"))

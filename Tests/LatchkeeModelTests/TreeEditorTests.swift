@@ -132,7 +132,7 @@ struct TreeEditorTests {
     @Test func addEntryPlacesItBeforeSubgroups() throws {
         var editor = try Self.editor()
         let id = try editor.addEntry(to: Self.rootID, title: "New", userName: "carol",
-                                     password: Self.secret("pw"), url: "example.com")
+                                     password: Self.secret("pw"), url: "example.com", tags: ["a", "b"])
         let root = try #require(editor.vault.rootGroup)
         #expect(root.entries.map(\.title) == ["Mail", "New"])
         let names = root.node.children.map(\.name)
@@ -140,6 +140,10 @@ struct TreeEditorTests {
 
         let entry = try #require(editor.vault.entry(id: id))
         #expect(entry.userName == "carol")
+        #expect(entry.tags == ["a", "b"])
+        // Tags sit before Times, where KeePass writes them.
+        let entryNames = entry.node.children.map(\.name)
+        #expect(entryNames.firstIndex(of: "Tags")! < entryNames.firstIndex(of: "Times")!)
         #expect(ModelViewTests.string(entry.password) == "pw")
         #expect(entry.field("Password")?.isProtected == true)
         #expect(entry.times.creation == Self.now)

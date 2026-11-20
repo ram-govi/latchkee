@@ -101,7 +101,7 @@ public struct TreeEditor: Sendable {
     @discardableResult
     public mutating func addEntry(to groupID: UUID, title: String = "", userName: String = "",
                                   password: SecureBytes? = nil, url: String = "",
-                                  notes: String = "") throws(TreeEditError) -> UUID {
+                                  notes: String = "", tags: [String] = []) throws(TreeEditError) -> UUID {
         guard let group = group(id: groupID) else { throw .groupNotFound(groupID) }
         let id = UUID()
         var draft = EntryChanges(node: KDBXNode(name: "Entry", children: [
@@ -114,6 +114,7 @@ public struct TreeEditor: Sendable {
         draft.setField("Password", to: .protected(password ?? SecureBytes(count: 0)))
         draft.setField("URL", to: .text(url))
         draft.setField("Notes", to: .text(notes))
+        if !tags.isEmpty { draft.setTags(tags) }
         let entry = draft.node
         document.root.modify(at: group.path) { $0.insert(entry, after: ["Entry"], before: ["Group"]) }
         return id

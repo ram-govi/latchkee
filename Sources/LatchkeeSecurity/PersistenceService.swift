@@ -116,6 +116,24 @@ public final class PersistenceService: Sendable {
         return FileFingerprint(data: data, url: url)
     }
 
+    /// Keeps unsaved edits that couldn't be saved in place (for example when
+    /// auto-lock fires after an outside change). Written to
+    /// `<backups>/<key>/Unsaved/`, which pruning never touches.
+    /// - Returns: the new file.
+    public func saveRecovery(_ data: Data, named name: String, backupKey: String) throws(SaveError) -> URL {
+        let folder = backupDirectory.appending(components: backupKey, "Unsaved", directoryHint: .isDirectory)
+        let stem = (name as NSString).deletingPathExtension
+        let url = folder.appendingPathComponent("\(stem) unsaved \(Self.stamp(Date())).kdbx")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+        } catch {
+            throw Self.map(error)
+        }
+        try Self.writeAndSync(data, to: url)
+        return url
+    }
+
     /// Writes a new file, for "Save as copy". Fails rather than overwrite unless
     /// the user confirmed replacing (the save panel asks).
     public func saveCopy(_ data: Data, to url: URL) throws(SaveError) {
@@ -216,18 +234,21 @@ public final class PersistenceService: Sendable {
     }
 
     private func pruneBackups(in folder: URL) throws {
-        let backups = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-            .filter { !$0.lastPathComponent.hasPrefix(".") }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        for old in backups.dropLast(maxBackups) {
+        for old in Self.backupFiles(in: folder).dropLast(maxBackups) {
             try FileManager.default.removeItem(at: old)
         }
     }
 
     public func backups(for key: String) -> [URL] {
-        let folder = backupDirectory.appendingPathComponent(key, isDirectory: true)
-        return ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
-            .filter { !$0.lastPathComponent.hasPrefix(".") }
+        Self.backupFiles(in: backupDirectory.appendingPathComponent(key, isDirectory: true))
+    }
+
+    /// Backup files oldest first; the `Unsaved` folder and hidden files are skipped.
+    private static func backupFiles(in folder: URL) -> [URL] {
+        let contents = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])) ?? []
+        return contents
+            .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 

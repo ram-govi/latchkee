@@ -89,6 +89,12 @@ struct EntryDetailView: View {
             }
         }
         .formStyle(.grouped)
+        .toolbar {
+            ToolbarItem {
+                Button { model.beginEditingSelectedEntry() } label: { Label("Edit", systemImage: "pencil") }
+                    .help("Edit Entry (⌘E)")
+            }
+        }
     }
 
     @ViewBuilder
