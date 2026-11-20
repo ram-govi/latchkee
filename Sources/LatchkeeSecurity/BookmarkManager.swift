@@ -173,8 +173,9 @@ public final class BookmarkManager: @unchecked Sendable {
     // MARK: Private
 
     private var createOptions: URL.BookmarkCreationOptions {
-        // The app's file entitlement is read-only until Phase 3 adds saving.
-        securityScoped ? [.withSecurityScope, .securityScopeAllowOnlyReadAccess] : []
+        // Read-write, so saving can replace the file (Decision 5) or write next to
+        // it in a granted network folder (Decision 8).
+        securityScoped ? [.withSecurityScope] : []
     }
 
     private var resolveOptions: URL.BookmarkResolutionOptions {

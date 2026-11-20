@@ -59,7 +59,7 @@ targets:
       path: App/Latchkee.entitlements
       properties:
         com.apple.security.app-sandbox: true
-        com.apple.security.files.user-selected.read-only: true
+        com.apple.security.files.user-selected.read-write: true
         com.apple.security.files.bookmarks.app-scope: true
         # Data protection keychain for the Touch ID key (design item 31).
         keychain-access-groups:
