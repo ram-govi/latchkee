@@ -4,7 +4,7 @@ import Testing
 
 @Suite("XML tree writer")
 struct XMLTreeWriterTests {
-    let inner = InnerHeader(streamCipher: .chaCha20, streamKey: Array(repeating: 7, count: 64),
+    let inner = InnerHeader(streamCipher: .chaCha20, streamKey: SecureBytes(copying: [UInt8](repeating: 7, count: 64)),
                             binaries: [], unknownFields: [], xmlOffset: 0)
 
     private func roundTrip(_ root: KDBXNode, with header: InnerHeader? = nil) throws -> KDBXNode {
@@ -27,7 +27,7 @@ struct XMLTreeWriterTests {
         let document = try await KDBX4Reader.open(data: CompositeKeyTests.fixture("kxc-argon2d-aes.kdbx"),
                                                   key: CompositeKey(password: "test"))
         var fresh = document.innerHeader
-        fresh.streamKey = Array(repeating: 0x42, count: 64)
+        fresh.streamKey = SecureBytes(copying: [UInt8](repeating: 0x42, count: 64))
         let original = try XMLTreeWriter.write(document.root, innerHeader: document.innerHeader)
         let rekeyed = try XMLTreeWriter.write(document.root, innerHeader: fresh)
         #expect(original != rekeyed)

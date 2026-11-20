@@ -34,7 +34,7 @@ public enum KDBX4Writer {
         kdfDictionary.set("S", .bytes(try randomBytes(32)))
         let kdf = try KDBX4Header.kdfParameters(from: kdfDictionary)
         var inner = document.innerHeader
-        inner.streamKey = try randomBytes(64)
+        inner.streamKey = try secureRandomBytes(64)
 
         // 2. Header and keys.
         let headerBytes = KDBX4Header.serializeFields(
@@ -93,6 +93,16 @@ public enum KDBX4Writer {
             throw .randomGenerationFailed
         }
         return bytes
+    }
+
+    /// Random bytes generated directly into `SecureBytes`.
+    static func secureRandomBytes(_ count: Int) throws(KDBXError) -> SecureBytes {
+        try SecureBytes(count: count) { (buffer: UnsafeMutableRawBufferPointer) throws(KDBXError) in
+            guard let base = buffer.baseAddress,
+                  SecRandomCopyBytes(kSecRandomDefault, count, base) == errSecSuccess else {
+                throw .randomGenerationFailed
+            }
+        }
     }
 
     private static func wipe(_ bytes: inout [UInt8]) {

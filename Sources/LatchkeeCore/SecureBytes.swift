@@ -3,9 +3,10 @@ import Darwin
 /// Owned buffer for secret bytes that is wiped with `memset_s` when released
 /// (design item 9).
 ///
-/// This first version allocates each buffer separately and does not `mlock` it;
-/// the locked `SecureArena` (design item 10) replaces the allocation later without
-/// changing this API. Instances are immutable after creation apart from `wipe()`.
+/// Each buffer is allocated separately and is not `mlock`ed (the locked arena of
+/// design item 10 was dropped). Instances are immutable after creation apart from
+/// `wipe()`; `init(count:fill:)` writes the contents once, before the instance is
+/// shared.
 public final class SecureBytes: @unchecked Sendable {
     private let pointer: UnsafeMutableRawPointer?
     public let count: Int
@@ -15,6 +16,14 @@ public final class SecureBytes: @unchecked Sendable {
         self.count = count
         pointer = count > 0 ? UnsafeMutableRawPointer.allocate(byteCount: count, alignment: 16) : nil
         pointer?.initializeMemory(as: UInt8.self, repeating: 0, count: count)
+    }
+
+    /// Allocates `count` bytes and lets `fill` write them once, so a secret can be
+    /// produced in place (for example by `SecRandomCopyBytes`) without a copy.
+    /// If `fill` throws, the buffer is wiped and released.
+    public convenience init<E: Error>(count: Int, fill: (UnsafeMutableRawBufferPointer) throws(E) -> Void) throws(E) {
+        self.init(count: count)
+        try withUnsafeMutableBytes(fill)
     }
 
     /// Copies `bytes`. The caller remains responsible for wiping its own copy.

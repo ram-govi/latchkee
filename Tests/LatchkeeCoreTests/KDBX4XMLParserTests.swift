@@ -21,7 +21,7 @@ struct KDBX4XMLParserTests {
 
     /// Encrypts values in order with the same inner stream, as a writer would.
     static func protect(_ values: [String]) throws -> [String] {
-        var stream = try InnerStream(cipher: .chaCha20, key: innerKey)
+        var stream = try InnerStream(cipher: .chaCha20, key: SecureBytes(copying: innerKey))
         return try values.map { value throws(KDBXError) in
             var bytes = Array(value.utf8)
             try stream.apply(&bytes)

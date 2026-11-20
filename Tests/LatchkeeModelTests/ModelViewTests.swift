@@ -9,7 +9,7 @@ enum SyntheticVault {
     static let innerKey = [UInt8](repeating: 0x3C, count: 64)
 
     static func make(_ xml: String, binaries: [[UInt8]] = [], minorVersion: UInt16 = 1) throws -> Vault {
-        var stream = try InnerStream(cipher: .chaCha20, key: innerKey)
+        var stream = try InnerStream(cipher: .chaCha20, key: SecureBytes(copying: innerKey))
         var text = xml
         while let range = text.range(of: #"\{\{P:([^}]*)\}\}"#, options: .regularExpression) {
             var bytes = Array(text[range].dropFirst(4).dropLast(2).utf8)

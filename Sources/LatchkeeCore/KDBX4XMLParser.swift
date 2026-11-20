@@ -19,6 +19,7 @@ enum KDBX4XMLParser {
         defer { data.resetBytes(in: 0..<data.count) }
 
         let builder = TreeBuilder(stream: try InnerStream(cipher: innerHeader.streamCipher, key: innerHeader.streamKey))
+        defer { builder.wipeStream() }
         let parser = XMLParser(data: data)
         parser.shouldResolveExternalEntities = false
         parser.externalEntityResolvingPolicy = .never
@@ -95,6 +96,10 @@ private final class TreeBuilder: NSObject, XMLParserDelegate {
 
     init(stream: InnerStream) {
         self.stream = stream
+    }
+
+    func wipeStream() {
+        stream.wipe()
     }
 
     private func fail(_ parser: XMLParser, _ error: KDBXError) {

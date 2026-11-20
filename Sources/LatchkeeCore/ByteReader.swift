@@ -22,6 +22,20 @@ struct ByteReader {
         return Array(bytes[offset..<offset + count])
     }
 
+    /// Reads `count` bytes straight into a `SecureBytes`, with no intermediate array.
+    mutating func readSecure(_ count: Int, _ what: @autoclosure () -> String) throws(KDBXError) -> SecureBytes {
+        guard count >= 0, count <= remaining else {
+            throw truncated(what())
+        }
+        defer { offset += count }
+        let start = offset
+        return SecureBytes(count: count) { (out: UnsafeMutableRawBufferPointer) in
+            bytes.withUnsafeBytes { source in
+                out.copyMemory(from: UnsafeRawBufferPointer(rebasing: source[start..<start + count]))
+            }
+        }
+    }
+
     mutating func readUInt8(_ what: @autoclosure () -> String) throws(KDBXError) -> UInt8 {
         try read(1, what())[0]
     }

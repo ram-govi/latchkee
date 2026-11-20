@@ -16,6 +16,7 @@ enum XMLTreeWriter {
 
     static func write(_ root: KDBXNode, innerHeader: InnerHeader) throws(KDBXError) -> [UInt8] {
         var writer = Writer(stream: try InnerStream(cipher: innerHeader.streamCipher, key: innerHeader.streamKey))
+        defer { writer.stream.wipe() }
         writer.append(declaration)
         writer.append("\n")
         try writer.write(root, depth: 0)
