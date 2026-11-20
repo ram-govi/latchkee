@@ -21,7 +21,8 @@ enum SyntheticVault {
         for binary in binaries { innerBytes += [3] + Int32(binary.count + 1).littleEndianBytes + [0] + binary }
         innerBytes += [0] + Int32(0).littleEndianBytes
         let inner = try InnerHeader(parsing: innerBytes)
-        let root = try KDBX4XMLParser.parse(Array(text.utf8), from: 0, innerHeader: inner)
+        // Compacted as `KDBX4Reader` does, so History is packed in every model test.
+        let root = try KDBX4XMLParser.parse(Array(text.utf8), from: 0, innerHeader: inner).compacted()
         let header = try KDBX4Header(parsing: HeaderBytes.make(minor: minorVersion))
         return Vault(document: KDBX4Document(header: header, innerHeader: inner, root: root))
     }
