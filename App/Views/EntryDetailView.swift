@@ -73,9 +73,7 @@ struct EntryDetailView: View {
             if !entry.attachments.isEmpty {
                 Section("Attachments") {
                     ForEach(entry.attachments, id: \.name) { file in
-                        LabeledContent(file.name) {
-                            Text(file.size.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "missing")
-                        }
+                        AttachmentDetailRow(entry: entry, file: file)
                     }
                 }
             }
@@ -144,5 +142,56 @@ private struct SecretRow: View {
             }
             .onDisappear { revealed = nil }
         }
+    }
+}
+
+/// One attachment in the inspector (Decision 14): name, size, Export…, and,
+/// for a text file of at most 64 KiB, its text with a Copy button. The text is
+/// made when the row appears and dropped when it disappears; it can't be
+/// selected, so the only copy path is the concealed one.
+private struct AttachmentDetailRow: View {
+    let entry: Entry
+    let file: AttachmentMetadata
+    @Environment(VaultModel.self) private var model
+    @State private var text: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent(file.name) {
+                HStack {
+                    Text(file.size.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "missing")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    if file.size != nil {
+                        Button("Export…") { model.exportAttachment(of: entry, named: file.name) }
+                            .buttonStyle(.borderless)
+                            .help("Save a decrypted copy to a file you choose")
+                    }
+                }
+            }
+            if let text {
+                HStack(alignment: .top) {
+                    ScrollView {
+                        Text(text)
+                            .font(.caption.monospaced())
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 160)
+                    .padding(8)
+                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
+                    .accessibilityLabel("Text of \(file.name)")
+                    Button {
+                        if let content = entry.attachmentContent(named: file.name) { model.copyAttachmentText(content) }
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Copy the text (cleared from the clipboard after 30 seconds)")
+                    .accessibilityLabel("Copy text of \(file.name)")
+                }
+            }
+        }
+        .onAppear { text = entry.attachmentContent(named: file.name).flatMap(AttachmentFile.inlineText) }
+        .onDisappear { text = nil }
     }
 }

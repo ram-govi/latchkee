@@ -868,6 +868,7 @@ Each step's pull request lists the items it touches; an item that spans steps sa
 ##### 58. `Sources/LatchkeeCore/AttachmentCompactor.swift` (Create, step 4)
 *   **Type / Scope**: Core.
 *   **Proposed Changes**: `enum AttachmentCompactor` with `static func compact(root: KDBXNode, binaries: [InnerHeader.Binary]) -> (KDBXNode, [InnerHeader.Binary])`, the pure function described in "Phase 4 Changes to the Pipeline".
+*   **As built:** the walk skips subtrees with no `<Binary>`, so most of the tree is not copied. Equal bytes are compared with `InnerHeader.Binary.hasSameBytes(as:)`; a merged item that was plain on one side and protected on the other is copied into `SecureBytes`.
 *   **Why**: Decision 13.
 
 ##### 59. `Sources/LatchkeeCore/KDBX4Writer.swift`, `KDBX4Reader.swift`, `KDBX4XMLParser.swift`, `XMLTreeWriter.swift`, `KDBXError.swift` (Modify, steps 1 and 4)
@@ -885,6 +886,7 @@ Each step's pull request lists the items it touches; an item that spans steps sa
 ##### 61. `Sources/LatchkeeModel/Vault.swift`, `Group.swift`, `Entry.swift` (Modify, step 4)
 *   **Type / Scope**: Model views.
 *   **Proposed Changes**: `binarySizes: [Int]` is replaced by `binaries: [InnerHeader.Binary]`, passed from `Vault` to `Group` to `Entry`. The existing `Entry.attachments: [AttachmentMetadata]` is kept and reads its size from `binaries`. `Entry` gains `attachmentContent(named:) -> InnerHeader.Binary.Content?` for the inspector and Export.
+*   **As built:** `Vault.binaries` is public. Reading a file to attach, naming duplicates, and deciding whether an attachment shows as text live in `LatchkeeModel` as `AttachmentFile`, so they are unit-tested; the app calls them. Step 4 was built before `kxc-argon2d-aes-entries.kdbx` existed (owner's call while away, 2026-11-21): everything is tested with synthetic databases, and the real-client checks (item 48's fixture through `FixtureCatalog`, manual checks 11 and 12) run once the fixture is made.
 *   **Why**: Goal 12. The views carry only sizes today, not bytes.
 
 ##### 62. `Tests/LatchkeeCoreTests/AttachmentCompactorTests.swift` (Create, step 4)

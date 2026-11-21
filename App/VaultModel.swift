@@ -442,7 +442,14 @@ final class VaultModel {
         let fieldValues: [(name: String, value: FieldValue)] = form.fields.map { row in
             (row.trimmedName, row.isProtected ? .protected(Self.secure(row.value)) : .text(row.value))
         }
+        // Files added in the form go into the pool first; the entry then
+        // references them in the same updateEntry call (Decision 13).
+        let added: [(name: String, ref: Int)] = form.attachments.compactMap { row in
+            row.pending.map { (row.name, editor.appendProtectedBinary($0)) }
+        }
         let applyFields = { (changes: inout EntryChanges) throws(TreeEditError) in
+            for name in form.removedAttachments { changes.removeAttachment(name) }
+            for file in added { try changes.addAttachment(name: file.name, ref: file.ref) }
             for name in form.removedFields { changes.removeField(name) }
             for row in form.fields where row.isRenamed {
                 if let original = row.originalName { try changes.renameField(original, to: row.trimmedName) }
@@ -467,6 +474,9 @@ final class VaultModel {
                                          password: secret, url: form.url, notes: form.notes, tags: form.tagList,
                                          applyFields)
             }
+        } catch .duplicateAttachmentName(let name) {
+            errorMessage = "The entry already has an attachment named “\(name)”. Remove one of them and try again."
+            return false
         } catch .invalidFieldName(let name) {
             // The form checks the same rules, so this means they disagree; keep
             // the sheet open so nothing typed is lost.
@@ -501,6 +511,63 @@ final class VaultModel {
     var deletingSelectedEntryIsPermanent: Bool {
         guard let editor, let id = selectedEntry?.id else { return false }
         return !editor.recycleBinEnabled || editor.isInRecycleBin(id)
+    }
+
+    // MARK: Attachments (Decision 14, CUJs 6 and 8)
+
+    /// Add File… in the entry editor: an open panel for one or more files.
+    func chooseAttachments() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.message = "Choose files to attach. They are encrypted with the database."
+        panel.prompt = "Attach"
+        guard panel.runModal() == .OK else { return }
+        addAttachments(panel.urls)
+    }
+
+    /// Reads each file into `SecureBytes` and adds it to the open form,
+    /// renaming duplicates. Nothing reaches the tree until Done.
+    func addAttachments(_ urls: [URL]) {
+        guard editingEntry != nil else { return }
+        editingEntry?.attachmentError = nil
+        for url in urls {
+            do {
+                let bytes = try AttachmentFile.read(url)
+                editingEntry?.addAttachment(named: url.lastPathComponent, bytes: bytes)
+            } catch {
+                editingEntry?.attachmentError = error.localizedDescription
+            }
+        }
+    }
+
+    /// Export…: writes one copy of the attachment to the file the user names,
+    /// without `.atomic`, so no temporary file appears next to it (Decision 14).
+    func exportAttachment(of entry: Entry, named name: String) {
+        guard let content = entry.attachmentContent(named: name) else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        panel.canCreateDirectories = true
+        panel.message = "The exported file is not encrypted."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let data: Data = switch content {
+        case .protected(let secret): secret.withUnsafeBytes { Data($0) }
+        case .plain(let bytes): Data(bytes)
+        }
+        do {
+            try data.write(to: url)
+        } catch {
+            errorMessage = "“\(name)” couldn't be exported (\(error.localizedDescription))."
+        }
+    }
+
+    /// Copy in the inspector's text view: concealed, current Mac only,
+    /// cleared after 30 seconds (Goal 5).
+    func copyAttachmentText(_ content: InnerHeader.Binary.Content) {
+        switch content {
+        case .protected(let secret): pasteboard.copySecret(secret)
+        case .plain(let bytes): pasteboard.copySecret(SecureBytes(copying: bytes))
+        }
     }
 
     // MARK: Groups (Decision 15, CUJ 7)
@@ -668,6 +735,8 @@ final class VaultModel {
         case .cannotDelete: "That group can't be deleted."
         case .invalidFieldName(let name):
             "The field name “\(name)” can't be used. Field names must be unique in the entry and can't be Title, UserName, Password, URL, or Notes."
+        case .duplicateAttachmentName(let name):
+            "The entry already has an attachment named “\(name)”."
         case .entryNotFound, .groupNotFound, .missingRootGroup:
             "The change couldn't be made because the item no longer exists. It may have been removed by a reload."
         }

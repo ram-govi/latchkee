@@ -17,8 +17,19 @@ struct FieldRow: Identifiable, Equatable {
     var isRenamed: Bool { nameRow.isRenamed }
 }
 
-/// The fields the editor sheet changes. Attachments are kept as they are
-/// (attachments are edited from Phase 4 step 4).
+/// One attachment row in the editor: a file already in the entry, or one added
+/// in the form, held in `SecureBytes` until Done (Decision 14).
+struct AttachmentRow: Identifiable {
+    let id = UUID()
+    var name: String
+    let size: Int
+    /// The bytes of a file added in this form; nil for an existing attachment.
+    let pending: SecureBytes?
+
+    var isLarge: Bool { size >= AttachmentFile.warningSize }
+}
+
+/// The fields the editor sheet changes.
 ///
 /// The password and custom field values are `String`s only while the sheet is
 /// open, like Reveal in the detail view; they go back into `SecureBytes` on
@@ -38,6 +49,11 @@ struct EntryForm: Identifiable {
     var fields: [FieldRow] = []
     /// Original names of fields removed in the form, removed first on commit.
     var removedFields: [String] = []
+    var attachments: [AttachmentRow] = []
+    /// Names of existing attachments removed in the form.
+    var removedAttachments: [String] = []
+    /// Why the last Add File failed, shown in the sheet.
+    var attachmentError: String?
 
     init(newIn groupID: UUID) {
         entryID = nil
@@ -59,6 +75,7 @@ struct EntryForm: Identifiable {
         url = entry.url
         notes = entry.notes
         tags = entry.tags.joined(separator: ", ")
+        attachments = entry.attachments.map { AttachmentRow(name: $0.name, size: $0.size ?? 0, pending: nil) }
         fields = entry.customFields.map { field in
             switch field.value {
             case .text(let text):
@@ -68,6 +85,19 @@ struct EntryForm: Identifiable {
                          value: String(decoding: secret.unsafeCopy(), as: UTF8.self), isProtected: true)
             }
         }
+    }
+
+    /// Adds a file read into `SecureBytes`, renamed with " (2)" and so on if
+    /// the entry already has that name (Question 7).
+    mutating func addAttachment(named name: String, bytes: SecureBytes) {
+        let unique = AttachmentFile.uniqueName(name, among: Set(attachments.map(\.name)))
+        attachments.append(AttachmentRow(name: unique, size: bytes.count, pending: bytes))
+    }
+
+    mutating func removeAttachment(_ id: AttachmentRow.ID) {
+        guard let i = attachments.firstIndex(where: { $0.id == id }) else { return }
+        if attachments[i].pending == nil { removedAttachments.append(attachments[i].name) }
+        attachments.remove(at: i)
     }
 
     mutating func addField() {
@@ -176,6 +206,7 @@ struct EntryEditorView: View {
                     TextField("Tags", text: $form.tags, prompt: Text("Separate with commas"))
                 }
                 fieldsSection
+                attachmentsSection
                 Section("Notes") {
                     TextEditor(text: $form.notes)
                         .font(.body)
@@ -261,6 +292,59 @@ struct EntryEditorView: View {
             .buttonStyle(.borderless)
         } header: {
             Text("Fields")
+        }
+    }
+
+    /// Attachments (Decision 14): name, size, Remove; Add File… or drop files
+    /// here. Added files are flagged and held in `SecureBytes`.
+    private var attachmentsSection: some View {
+        Section {
+            ForEach(form.attachments) { row in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Image(systemName: "paperclip").foregroundStyle(.secondary).accessibilityHidden(true)
+                        Text(row.name).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Text(ByteCountFormatter.string(fromByteCount: Int64(row.size), countStyle: .file))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                        Button {
+                            form.removeAttachment(row.id)
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Remove this attachment")
+                        .accessibilityLabel("Remove attachment \(row.name)")
+                    }
+                    if row.isLarge {
+                        Text("Large file. Every save and unlock handles it in full, which takes longer.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+            if let error = form.attachmentError {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+            Button {
+                model.chooseAttachments()
+            } label: {
+                Label("Add File…", systemImage: "plus")
+            }
+            .buttonStyle(.borderless)
+        } header: {
+            Text("Attachments")
+        } footer: {
+            Text("Drop files here to attach them. Attached files are encrypted with the database.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            let files = urls.filter(\.isFileURL)
+            guard !files.isEmpty else { return false }
+            model.addAttachments(files)
+            return true
         }
     }
 
