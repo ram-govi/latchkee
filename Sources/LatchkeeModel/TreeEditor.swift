@@ -9,6 +9,12 @@ public enum TreeEditError: Error, Equatable, Sendable {
     /// A custom field name that Decision 16 refuses: empty, already used in the
     /// entry, or a standard field name; or a rename of a standard field.
     case invalidFieldName(String)
+    /// A move Decision 15 refuses: a group into itself or a descendant, the
+    /// root group or the recycle bin anywhere, or a new group inside the bin.
+    case invalidMove
+    /// A delete Decision 15 refuses: the root group, the recycle bin, a group
+    /// containing the bin, or emptying a bin that doesn't exist or is off.
+    case cannotDelete
 }
 
 /// Changes to one entry, applied together by `TreeEditor.updateEntry(_:_:)` so a
@@ -153,13 +159,13 @@ public struct TreeEditor: Sendable {
     /// don't bring it back.
     public mutating func deleteEntry(_ id: UUID) throws(TreeEditError) {
         guard let entry = vault.entry(id: id) else { throw .entryNotFound(id) }
-        if recycleBinEnabled, !isInRecycleBin(entry) {
+        if recycleBinEnabled, !isInRecycleBin(id) {
             let binID = try ensureRecycleBin()
             try moveEntry(id, to: binID)
             return
         }
         document.root.modify(at: entry.path.dropLast()) { $0.children.remove(at: entry.path.last!) }
-        recordDeletion(of: id)
+        recordDeletion(of: id, time: now())
     }
 
     /// Moves an entry to another group, setting `LocationChanged` and, in KDBX 4.1,
@@ -172,15 +178,180 @@ public struct TreeEditor: Sendable {
         guard oldParentID != groupID else { return }
 
         var moved = entry.node
-        moved.setTime("LocationChanged", now())
-        if document.header.versionMinor >= 1, let oldParentID {
-            moved.setChild(KDBXNode(name: "PreviousParentGroup", content: .text(KDBXValues.encode(oldParentID))),
-                           before: ["Times", "String", "Binary", "AutoType", "History"])
-        }
+        markMoved(&moved, from: oldParentID)
         document.root.modify(at: parentPath) { $0.children.remove(at: entry.path.last!) }
         // Removing the entry can shift the target group's index, so look it up again.
         guard let target = group(id: groupID) else { throw .groupNotFound(groupID) }
         document.root.modify(at: target.path) { $0.insert(moved, after: ["Entry"], before: ["Group"]) }
+    }
+
+    // MARK: Group edits (Decision 15, Phase 4 step 3)
+
+    /// Adds a group as the last child of `parent` and returns its UUID.
+    /// - Throws: `invalidMove` when `parent` is the recycle bin or inside it.
+    @discardableResult
+    public mutating func addGroup(to parent: UUID, name: String) throws(TreeEditError) -> UUID {
+        guard let parentGroup = group(id: parent) else { throw .groupNotFound(parent) }
+        if isInRecycleBin(parent) { throw .invalidMove }
+        let id = UUID()
+        let node = KDBXNode(name: "Group", children: [
+            KDBXNode(name: "UUID", content: .text(KDBXValues.encode(id))),
+            KDBXNode(name: "Name", content: .text(name)),
+            KDBXNode(name: "IconID", content: .text("48")),
+            Self.newTimes(now()),
+            KDBXNode(name: "IsExpanded", content: .text("True")),
+        ])
+        document.root.modify(at: parentGroup.path) { $0.children.append(node) }
+        return id
+    }
+
+    /// Changes a group's name, notes, and icon. Empty notes remove `<Notes>`;
+    /// choosing a different standard icon removes `CustomIconUUID`. Groups have
+    /// no History in KDBX, so only `LastModificationTime` records the edit.
+    public mutating func updateGroup(_ id: UUID, name: String, notes: String, iconID: Int) throws(TreeEditError) {
+        guard let current = group(id: id) else { throw .groupNotFound(id) }
+        var node = current.node
+        node.setChild(KDBXNode(name: "Name", content: .text(name)), after: ["UUID"])
+        if notes.isEmpty {
+            node.children.removeAll { $0.name == "Notes" }
+        } else {
+            node.setChild(KDBXNode(name: "Notes", content: .text(notes)), after: ["Name"])
+        }
+        if current.iconID != iconID {
+            node.setChild(KDBXNode(name: "IconID", content: .text(String(iconID))), after: ["Notes", "Name"])
+            node.children.removeAll { $0.name == "CustomIconUUID" }
+        }
+        guard node != current.node else { return }
+        node.setTime("LastModificationTime", now())
+        document.root.modify(at: current.path) { $0 = node }
+    }
+
+    /// Moves a group (with everything in it) to the end of another group,
+    /// setting `LocationChanged` and, in KDBX 4.1, `PreviousParentGroup`.
+    /// Moving to the current parent changes nothing.
+    /// - Throws: `invalidMove` for the root group, the recycle bin, or a move
+    ///   into the group itself or one of its descendants.
+    public mutating func moveGroup(_ id: UUID, to parent: UUID) throws(TreeEditError) {
+        guard let moving = group(id: id) else { throw .groupNotFound(id) }
+        guard group(id: parent) != nil else { throw .groupNotFound(parent) }
+        guard id != vault.rootGroup?.id, id != vault.recycleBinID, !isInside(parent, group: id) else {
+            throw .invalidMove
+        }
+        let parentPath = Array(moving.path.dropLast())
+        let oldParentID = Self.uuid(of: document.root.node(at: parentPath))
+        guard oldParentID != parent else { return }
+
+        var moved = moving.node
+        markMoved(&moved, from: oldParentID)
+        document.root.modify(at: parentPath) { $0.children.remove(at: moving.path.last!) }
+        // Removing the group can shift the target's index, so look it up again.
+        guard let target = group(id: parent) else { throw .groupNotFound(parent) }
+        document.root.modify(at: target.path) { $0.children.append(moved) }
+    }
+
+    /// Deletes a group the way KeePass does: into the recycle bin when it's on
+    /// (creating the bin if needed); permanently when the bin is off or the
+    /// group is already inside it, recording every group and entry removed.
+    /// - Throws: `cannotDelete` for the root group, the bin, or a group that
+    ///   contains the bin.
+    public mutating func deleteGroup(_ id: UUID) throws(TreeEditError) {
+        guard group(id: id) != nil else { throw .groupNotFound(id) }
+        let binID = vault.recycleBinID
+        guard id != vault.rootGroup?.id, id != binID, !(binID.map { isInside($0, group: id) } ?? false) else {
+            throw .cannotDelete
+        }
+        if recycleBinEnabled, !isInRecycleBin(id) {
+            let bin = try ensureRecycleBin()
+            try moveGroup(id, to: bin)
+            return
+        }
+        removePermanently(id, time: now())
+    }
+
+    /// Deletes everything in the recycle bin permanently, with one deletion
+    /// time for every record.
+    /// - Throws: `cannotDelete` when there is no bin or it is turned off.
+    public mutating func emptyRecycleBin() throws(TreeEditError) {
+        guard recycleBinEnabled, let binID = vault.recycleBinID, let bin = group(id: binID) else {
+            throw .cannotDelete
+        }
+        let time = now()
+        for entryID in bin.entries.compactMap(\.id) {
+            guard let entry = vault.entry(id: entryID) else { continue }
+            document.root.modify(at: entry.path.dropLast()) { $0.children.remove(at: entry.path.last!) }
+            recordDeletion(of: entryID, time: time)
+        }
+        for groupID in bin.groups.compactMap(\.id) { removePermanently(groupID, time: time) }
+    }
+
+    /// Counts what an Empty Recycle Bin or a permanent delete of `id` removes:
+    /// the groups and entries at and below it (the bin itself is not counted).
+    public func deletionCounts(of id: UUID) -> (groups: Int, entries: Int) {
+        guard let start = group(id: id) else { return (0, 0) }
+        var groups = id == vault.recycleBinID ? 0 : 1
+        var entries = start.entries.count
+        func walk(_ group: Group) {
+            for child in group.groups {
+                groups += 1
+                entries += child.entries.count
+                walk(child)
+            }
+        }
+        walk(start)
+        return (groups, entries)
+    }
+
+    /// True when the group or entry `id` is the group `groupID` or anywhere
+    /// below it.
+    public func isInside(_ id: UUID, group groupID: UUID) -> Bool {
+        guard let container = group(id: groupID) else { return false }
+        func contains(_ group: Group) -> Bool {
+            group.id == id || group.entries.contains { $0.id == id } || group.groups.contains(where: contains)
+        }
+        return contains(container)
+    }
+
+    /// Removes a group and records a `DeletedObject` for it and for every group
+    /// and entry under it, all with `time`, as KeePassXC does; KeePassXC's merge
+    /// would bring back anything left unrecorded. Meta fields that point at a
+    /// removed group are reset to the all-zero UUID.
+    private mutating func removePermanently(_ id: UUID, time: Date) {
+        guard let removed = group(id: id) else { return }
+        var groupIDs: [UUID] = []
+        var entryIDs: [UUID] = []
+        func collect(_ group: Group) {
+            if let id = group.id { groupIDs.append(id) }
+            entryIDs += group.entries.compactMap(\.id)
+            for child in group.groups { collect(child) }
+        }
+        collect(removed)
+        document.root.modify(at: removed.path.dropLast()) { $0.children.remove(at: removed.path.last!) }
+        for entryID in entryIDs { recordDeletion(of: entryID, time: time) }
+        for groupID in groupIDs { recordDeletion(of: groupID, time: time) }
+
+        let removedSet = Set(groupIDs)
+        let zero = KDBXValues.encode(KDBXValues.zeroUUID)
+        modifyMeta { meta in
+            for field in ["LastSelectedGroup", "LastTopVisibleGroup", "EntryTemplatesGroup"] {
+                guard let i = meta.children.firstIndex(where: { $0.name == field }),
+                      let pointed = KDBXValues.uuid(meta.children[i].text), removedSet.contains(pointed) else { continue }
+                meta.children[i] = KDBXNode(name: field, content: .text(zero))
+                if field == "EntryTemplatesGroup" {
+                    meta.setChild(KDBXNode(name: "EntryTemplatesGroupChanged", content: .text(KDBXValues.encode(time))),
+                                  after: ["EntryTemplatesGroup"])
+                }
+            }
+        }
+    }
+
+    /// Sets `LocationChanged` and, in KDBX 4.1, `PreviousParentGroup` (before
+    /// `Times`, as KeePassXC writes it).
+    private func markMoved(_ node: inout KDBXNode, from oldParentID: UUID?) {
+        node.setTime("LocationChanged", now())
+        if document.header.versionMinor >= 1, let oldParentID {
+            node.setChild(KDBXNode(name: "PreviousParentGroup", content: .text(KDBXValues.encode(oldParentID))),
+                          before: ["Times", "String", "Binary", "AutoType", "History", "IsExpanded", "Entry", "Group"])
+        }
     }
 
     // MARK: History
@@ -224,13 +395,15 @@ public struct TreeEditor: Sendable {
 
     private var meta: KDBXNode? { document.root.child(named: "Meta") }
 
-    private var recycleBinEnabled: Bool {
+    public var recycleBinEnabled: Bool {
         KDBXValues.bool(meta?.child(named: "RecycleBinEnabled")?.text) ?? false
     }
 
-    private func isInRecycleBin(_ entry: Entry) -> Bool {
+    /// True when `id` (a group or entry) is inside the recycle bin at any
+    /// depth, or is the bin itself.
+    public func isInRecycleBin(_ id: UUID) -> Bool {
         guard let binID = vault.recycleBinID else { return false }
-        return Self.uuid(of: document.root.node(at: Array(entry.path.dropLast()))) == binID
+        return isInside(id, group: binID)
     }
 
     /// The recycle bin's UUID, creating the group under the root group (as KeePass
@@ -263,11 +436,11 @@ public struct TreeEditor: Sendable {
         body(&document.root.children[i])
     }
 
-    private mutating func recordDeletion(of id: UUID) {
+    private mutating func recordDeletion(of id: UUID, time: Date) {
         guard let rootIndex = document.root.children.firstIndex(where: { $0.name == "Root" }) else { return }
         let record = KDBXNode(name: "DeletedObject", children: [
             KDBXNode(name: "UUID", content: .text(KDBXValues.encode(id))),
-            KDBXNode(name: "DeletionTime", content: .text(KDBXValues.encode(now()))),
+            KDBXNode(name: "DeletionTime", content: .text(KDBXValues.encode(time))),
         ])
         var root = document.root.children[rootIndex]
         if let i = root.children.firstIndex(where: { $0.name == "DeletedObjects" }) {
@@ -281,13 +454,7 @@ public struct TreeEditor: Sendable {
     // MARK: Lookup
 
     func group(id: UUID) -> Group? {
-        guard let root = vault.rootGroup else { return nil }
-        func find(_ group: Group) -> Group? {
-            if group.id == id { return group }
-            for child in group.groups { if let found = find(child) { return found } }
-            return nil
-        }
-        return find(root)
+        vault.group(id: id)
     }
 
     private static func uuid(of node: KDBXNode?) -> UUID? {

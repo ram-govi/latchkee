@@ -5,15 +5,23 @@ import SwiftUI
 struct VaultSplitView: View {
     @Environment(VaultModel.self) private var model
     @State private var confirmsPermanentDelete = false
+    /// The sidebar row a drag is over (nil UUID is All Entries).
+    @State private var dropTarget: UUID??
 
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
             List(selection: $model.selectedGroupID) {
-                Label("All Entries", systemImage: "tray.full").tag(UUID?.none)
+                Label("All Entries", systemImage: "tray.full")
+                    .modifier(GroupDropTarget(groupID: nil, dropTarget: $dropTarget))
+                    .contextMenu { groupMenu(for: nil) }
+                    .tag(UUID?.none)
                 OutlineGroup(model.groups, children: \.children) { group in
                     Label(group.name, systemImage: group.isRecycleBin
                           ? "trash" : KeePassIcon.symbol(for: group.iconID, default: KeePassIcon.groupDefault))
+                        .draggable(model.beginDrag(.group(group.id)))
+                        .modifier(GroupDropTarget(groupID: group.id, dropTarget: $dropTarget))
+                        .contextMenu { groupMenu(for: group) }
                         .tag(Optional(group.id))
                 }
             }
@@ -42,6 +50,7 @@ struct VaultSplitView: View {
                     }
                 }
                 .padding(.vertical, 2)
+                .draggable(model.beginDrag(.entry(entry.id)))
                 .tag(entry.id)
                 .contextMenu {
                     Button("Edit…") {
@@ -105,6 +114,20 @@ struct VaultSplitView: View {
                 get: { model.editingEntry ?? initial },
                 set: { if model.editingEntry?.id == $0.id { model.editingEntry = $0 } }))
         }
+        .sheet(item: Binding(get: { model.editingGroup }, set: { model.editingGroup = $0 })) { initial in
+            GroupEditorView(form: Binding(
+                get: { model.editingGroup ?? initial },
+                set: { if model.editingGroup?.id == $0.id { model.editingGroup = $0 } }))
+        }
+        .confirmationDialog(model.pendingGroupDeletion?.title ?? "",
+                            isPresented: Binding(get: { model.pendingGroupDeletion != nil },
+                                                 set: { if !$0 { model.pendingGroupDeletion = nil } }),
+                            presenting: model.pendingGroupDeletion) { deletion in
+            Button("Delete", role: .destructive) { model.confirmGroupDeletion(deletion) }
+            Button("Cancel", role: .cancel) { model.pendingGroupDeletion = nil }
+        } message: { deletion in
+            Text(deletion.message)
+        }
         .confirmationDialog("Delete this entry permanently?", isPresented: $confirmsPermanentDelete) {
             Button("Delete Permanently", role: .destructive) { model.deleteSelectedEntry() }
         } message: {
@@ -132,4 +155,69 @@ struct VaultSplitView: View {
 extension Notification.Name {
     /// Sent by Edit > Delete so the split view can confirm a permanent delete.
     static let deleteSelectedEntry = Notification.Name("LatchkeeDeleteSelectedEntry")
+}
+
+extension VaultSplitView {
+    /// Sidebar context menu (design item 52); each command is disabled where
+    /// Decision 15 refuses it. nil is All Entries, which stands for the root.
+    @ViewBuilder
+    func groupMenu(for group: GroupItem?) -> some View {
+        Button("New Group…") {
+            model.selectedGroupID = group?.id
+            model.beginNewGroup()
+        }
+        .disabled(!canAddGroup(in: group))
+        if let group {
+            Button("Edit Group…") {
+                model.selectedGroupID = group.id
+                model.beginEditingSelectedGroup()
+            }
+            Button("Delete Group…") { model.requestDeleteGroup(group.id) }
+                .disabled(!model.canDeleteGroup(group.id))
+            if group.isRecycleBin {
+                Divider()
+                Button("Empty Recycle Bin…") { model.requestEmptyRecycleBin() }
+                    .disabled(!model.canEmptyRecycleBin)
+            }
+        }
+    }
+
+    private func canAddGroup(in group: GroupItem?) -> Bool {
+        guard model.isUnlocked else { return false }
+        guard let group else { return true }
+        return !group.isRecycleBin && !model.isInRecycleBin(group.id)
+    }
+}
+
+/// Accepts dragged entries and groups on a sidebar row; highlights only when
+/// the drop would be allowed, and checks again before moving.
+private struct GroupDropTarget: ViewModifier {
+    @Environment(VaultModel.self) private var model
+    let groupID: UUID?
+    @Binding var dropTarget: UUID??
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 2)
+            .background {
+                if dropTarget == .some(groupID), model.canDrop(on: groupID) {
+                    RoundedRectangle(cornerRadius: 5).fill(Color.accentColor.opacity(0.25))
+                }
+            }
+            .dropDestination(for: VaultItemRef.self) { items, _ in
+                dropTarget = nil
+                guard let item = items.first, model.canMove(item, to: groupID) else {
+                    model.draggingItem = nil
+                    return false
+                }
+                model.moveItem(item, to: groupID)
+                return true
+            } isTargeted: { targeted in
+                if targeted {
+                    dropTarget = .some(groupID)
+                } else if dropTarget == .some(groupID) {
+                    dropTarget = nil
+                }
+            }
+    }
 }

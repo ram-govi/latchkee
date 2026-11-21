@@ -86,6 +86,13 @@ final class VaultModel {
     private var savedDocument: KDBX4Document?
     /// The entry being edited or created; non-nil shows the editor sheet.
     var editingEntry: EntryForm?
+    /// The group being edited or created; non-nil shows the group sheet.
+    var editingGroup: GroupForm?
+    /// A permanent delete or Empty Recycle Bin waiting for confirmation.
+    var pendingGroupDeletion: GroupDeletion?
+    /// The item being dragged, so drop targets can tell whether they accept it.
+    /// Replaced when the next drag starts and cleared by every drop.
+    var draggingItem: VaultItemRef?
     private(set) var isSaving = false
     @ObservationIgnored
     private lazy var autoLock = AutoLockService { [weak self] in self?.autoLockFired() }
@@ -348,6 +355,9 @@ final class VaultModel {
         editor = nil
         savedDocument = nil
         editingEntry = nil
+        editingGroup = nil
+        pendingGroupDeletion = nil
+        draggingItem = nil
         monitor?.stop()
         monitor = nil
         hasExternalChange = false
@@ -486,24 +496,181 @@ final class VaultModel {
     }
 
     /// True when Delete removes the selected entry for good instead of moving it
-    /// to the recycle bin; the UI asks first.
+    /// to the recycle bin (the bin is off, or the entry is anywhere inside it);
+    /// the UI asks first.
     var deletingSelectedEntryIsPermanent: Bool {
-        guard let vault, let id = selectedEntry?.id else { return false }
-        guard let binID = vault.recycleBinID else { return true }
-        return Self.isInGroup(binID, entry: id, vault: vault)
+        guard let editor, let id = selectedEntry?.id else { return false }
+        return !editor.recycleBinEnabled || editor.isInRecycleBin(id)
     }
 
-    private static func isInGroup(_ groupID: UUID, entry id: UUID, vault: Vault) -> Bool {
-        func find(_ group: Group) -> Group? {
-            if group.id == groupID { return group }
-            for child in group.groups { if let found = find(child) { return found } }
+    // MARK: Groups (Decision 15, CUJ 7)
+
+    /// The group "All Entries" stands for.
+    var rootGroupID: UUID? { vault?.rootGroup?.id }
+
+    /// Where New Group puts a group: the selected group, or the root. Nil when
+    /// that is inside the recycle bin.
+    var groupForNewGroup: UUID? {
+        guard let editor, let target = selectedGroupID ?? rootGroupID, !editor.isInRecycleBin(target) else {
             return nil
         }
-        guard let root = vault.rootGroup, let bin = find(root) else { return false }
-        func contains(_ group: Group) -> Bool {
-            group.entries.contains { $0.id == id } || group.groups.contains(where: contains)
+        return target
+    }
+
+    var canAddGroup: Bool { isUnlocked && groupForNewGroup != nil }
+
+    /// True when the group or entry is the recycle bin or anywhere inside it.
+    func isInRecycleBin(_ id: UUID) -> Bool { editor?.isInRecycleBin(id) ?? false }
+    var canEditSelectedGroup: Bool { selectedGroupID.flatMap { vault?.group(id: $0) } != nil }
+
+    func beginNewGroup() {
+        guard let parent = groupForNewGroup else { return }
+        editingGroup = GroupForm(newIn: parent)
+    }
+
+    func beginEditingSelectedGroup() {
+        guard let id = selectedGroupID, let group = vault?.group(id: id) else { return }
+        editingGroup = GroupForm(group)
+    }
+
+    /// Applies the group sheet to the working copy.
+    @discardableResult
+    func commitGroup(_ form: GroupForm) -> Bool {
+        guard var editor, form.canCommit else { return false }
+        let name = form.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            if let id = form.groupID {
+                try editor.updateGroup(id, name: name, notes: form.notes, iconID: form.iconID)
+            } else {
+                let id = try editor.addGroup(to: form.parentID, name: name)
+                try editor.updateGroup(id, name: name, notes: form.notes, iconID: form.iconID)
+            }
+        } catch {
+            errorMessage = Self.message(for: error)
+            editingGroup = nil
+            return false
         }
-        return contains(bin)
+        editingGroup = nil
+        apply(editor, select: nil)
+        return true
+    }
+
+    /// Delete Group is offered for every group except the root, the recycle
+    /// bin, and a group that contains the bin.
+    func canDeleteGroup(_ id: UUID) -> Bool {
+        guard let editor, let root = rootGroupID, id != root else { return false }
+        guard let binID = vault?.recycleBinID else { return true }
+        return id != binID && !editor.isInside(binID, group: id)
+    }
+
+    var canDeleteSelectedGroup: Bool { selectedGroupID.map(canDeleteGroup) ?? false }
+
+    /// Deletes a group: into the recycle bin at once, or, when that delete is
+    /// permanent, after the user confirms (`pendingGroupDeletion`).
+    func requestDeleteGroup(_ id: UUID) {
+        guard let editor, canDeleteGroup(id) else { return }
+        if editor.recycleBinEnabled && !editor.isInRecycleBin(id) {
+            deleteGroup(id)
+        } else {
+            let counts = editor.deletionCounts(of: id)
+            pendingGroupDeletion = GroupDeletion(kind: .group(id), groups: counts.groups, entries: counts.entries)
+        }
+    }
+
+    var canEmptyRecycleBin: Bool {
+        guard let binID = vault?.recycleBinID, let bin = vault?.group(id: binID) else { return false }
+        return !bin.groups.isEmpty || !bin.entries.isEmpty
+    }
+
+    func requestEmptyRecycleBin() {
+        guard let editor, canEmptyRecycleBin, let binID = vault?.recycleBinID else { return }
+        let counts = editor.deletionCounts(of: binID)
+        pendingGroupDeletion = GroupDeletion(kind: .recycleBin, groups: counts.groups, entries: counts.entries)
+    }
+
+    /// Runs a confirmed permanent delete.
+    func confirmGroupDeletion(_ deletion: GroupDeletion) {
+        pendingGroupDeletion = nil
+        switch deletion.kind {
+        case .group(let id): deleteGroup(id)
+        case .recycleBin: perform { (editor: inout TreeEditor) throws(TreeEditError) in try editor.emptyRecycleBin() }
+        }
+    }
+
+    private func deleteGroup(_ id: UUID) {
+        if selectedGroupID == id { selectedGroupID = nil }
+        perform { (editor: inout TreeEditor) throws(TreeEditError) in try editor.deleteGroup(id) }
+    }
+
+    // MARK: Drag and drop
+
+    /// Called when a drag starts; returns the payload.
+    func beginDrag(_ item: VaultItemRef) -> VaultItemRef {
+        draggingItem = item
+        return item
+    }
+
+    /// Whether the item being dragged can be dropped on a sidebar group (nil
+    /// is "All Entries", the root). Dropping on the recycle bin or a group
+    /// inside it deletes the item, so items already in the bin can't go there.
+    func canDrop(on groupID: UUID?) -> Bool {
+        guard let item = draggingItem else { return false }
+        return canMove(item, to: groupID)
+    }
+
+    func canMove(_ item: VaultItemRef, to groupID: UUID?) -> Bool {
+        guard let editor, let vault, let target = groupID ?? rootGroupID else { return false }
+        let targetInBin = editor.isInRecycleBin(target)
+        switch item {
+        case .entry(let id):
+            guard let parent = vault.parentGroupID(of: id), parent != target else { return false }
+            return !(targetInBin && editor.isInRecycleBin(id))
+        case .group(let id):
+            // The root and the bin never move; a group containing the bin may
+            // move but not be deleted, which a drop on the bin would do.
+            guard id != rootGroupID, id != vault.recycleBinID else { return false }
+            guard vault.parentGroupID(of: id) != target, !editor.isInside(target, group: id) else { return false }
+            if targetInBin { return canDeleteGroup(id) && !editor.isInRecycleBin(id) }
+            return true
+        }
+    }
+
+    /// Moves a dragged item; onto the recycle bin or a group inside it, deletes it.
+    func moveItem(_ item: VaultItemRef, to groupID: UUID?) {
+        draggingItem = nil
+        guard canMove(item, to: groupID), let editor, let target = groupID ?? rootGroupID else { return }
+        let deletes = editor.isInRecycleBin(target)
+        perform { (editor: inout TreeEditor) throws(TreeEditError) in
+            switch (item, deletes) {
+            case (.entry(let id), true): try editor.deleteEntry(id)
+            case (.entry(let id), false): try editor.moveEntry(id, to: target)
+            case (.group(let id), true): try editor.deleteGroup(id)
+            case (.group(let id), false): try editor.moveGroup(id, to: target)
+            }
+        }
+    }
+
+    /// Runs one tree edit on the working copy and shows its error, if any.
+    private func perform(_ edit: (inout TreeEditor) throws(TreeEditError) -> Void) {
+        guard var editor else { return }
+        do {
+            try edit(&editor)
+        } catch {
+            errorMessage = Self.message(for: error)
+            return
+        }
+        apply(editor, select: selectedEntryID)
+    }
+
+    static func message(for error: TreeEditError) -> String {
+        switch error {
+        case .invalidMove: "That group can't be moved there."
+        case .cannotDelete: "That group can't be deleted."
+        case .invalidFieldName(let name):
+            "The field name “\(name)” can't be used. Field names must be unique in the entry and can't be Title, UserName, Password, URL, or Notes."
+        case .entryNotFound, .groupNotFound, .missingRootGroup:
+            "The change couldn't be made because the item no longer exists. It may have been removed by a reload."
+        }
     }
 
     private func apply(_ editor: TreeEditor, select id: UUID?) {
@@ -551,7 +718,7 @@ final class VaultModel {
     /// Asks "Save / Don't Save / Cancel" when there are unsaved edits (Decision 9).
     /// - Returns: true when the caller may go on (saved or discarded).
     func resolveUnsavedChanges() async -> Bool {
-        if editingEntry != nil {
+        if editingEntry != nil || editingGroup != nil {
             // An open editor sheet counts as an edit the user hasn't finished.
             NSSound.beep()
             return false
@@ -594,6 +761,10 @@ final class VaultModel {
         if let form = editingEntry {
             if form.canCommit { commit(form) } else { editingEntry = nil }
         }
+        if let form = editingGroup {
+            if form.canCommit { commitGroup(form) } else { editingGroup = nil }
+        }
+        pendingGroupDeletion = nil
         guard hasUnsavedChanges, let editor else { return lock() }
         Task {
             if await saveChanges(quietly: true) {

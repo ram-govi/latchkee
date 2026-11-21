@@ -29,6 +29,9 @@ struct LatchkeeApp: App {
                 Button("New Entry") { model.beginNewEntry() }
                     .keyboardShortcut("n")
                     .disabled(!model.canAddEntry)
+                Button("New Group…") { model.beginNewGroup() }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                    .disabled(!model.canAddGroup)
                 Button("Open Database…") { model.chooseDatabase() }
                     .keyboardShortcut("o")
             }
@@ -59,6 +62,15 @@ struct LatchkeeApp: App {
                 }
                 .keyboardShortcut(.delete)
                 .disabled(!model.canEditSelectedEntry)
+                Divider()
+                Button("Edit Group…") { model.beginEditingSelectedGroup() }
+                    .disabled(!model.canEditSelectedGroup)
+                Button("Delete Group…") {
+                    if let id = model.selectedGroupID { model.requestDeleteGroup(id) }
+                }
+                .disabled(!model.canDeleteSelectedGroup)
+                Button("Empty Recycle Bin…") { model.requestEmptyRecycleBin() }
+                    .disabled(!model.canEmptyRecycleBin)
             }
             CommandMenu("Vault") {
                 Button("Lock") { model.requestLock() }
@@ -95,7 +107,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let model, model.hasUnsavedChanges || model.editingEntry != nil else { return .terminateNow }
+        guard let model, model.hasUnsavedChanges || model.editingEntry != nil || model.editingGroup != nil else {
+            return .terminateNow
+        }
         Task { @MainActor in
             let proceed = await model.resolveUnsavedChanges()
             sender.reply(toApplicationShouldTerminate: proceed)

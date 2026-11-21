@@ -54,4 +54,26 @@ public struct Vault: Sendable {
     public func entry(id: UUID) -> Entry? {
         allEntries(includeRecycleBin: true).first { $0.entry.id == id }?.entry
     }
+
+    /// The group with this UUID, at any depth (the root and the bin included).
+    public func group(id: UUID) -> Group? {
+        guard let rootGroup else { return nil }
+        func find(_ group: Group) -> Group? {
+            if group.id == id { return group }
+            return group.groups.lazy.compactMap(find).first
+        }
+        return find(rootGroup)
+    }
+
+    /// The UUID of the group directly holding the group or entry `id`.
+    public func parentGroupID(of id: UUID) -> UUID? {
+        guard let rootGroup else { return nil }
+        func find(_ group: Group) -> UUID? {
+            if group.entries.contains(where: { $0.id == id }) || group.groups.contains(where: { $0.id == id }) {
+                return group.id
+            }
+            return group.groups.lazy.compactMap(find).first
+        }
+        return find(rootGroup)
+    }
 }

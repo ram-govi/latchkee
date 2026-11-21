@@ -27,6 +27,20 @@ enum KeePassIcon {
         "books.vertical", "dollarsign.circle", "checkmark.seal", "iphone",
     ]
 
+    /// KeePass's standard folder icon, used for new groups.
+    static let folderID = 48
+
+    /// Icon IDs for the group icon picker, each symbol once: where two IDs
+    /// share a symbol (4 and 48 "folder", 36 and 50 "archivebox"), the later
+    /// one, which KeePass uses for groups, is kept. Names this system lacks
+    /// are left out.
+    static let pickerIDs: [Int] = {
+        var seen: [String: Int] = [:]
+        for (id, name) in symbols.enumerated() { seen[name] = id }
+        return seen.filter { NSImage(systemSymbolName: $0.key, accessibilityDescription: nil) != nil }
+            .values.sorted()
+    }()
+
     static func symbol(for iconID: Int?, default fallback: String) -> String {
         guard let iconID, symbols.indices.contains(iconID) else { return fallback }
         let name = symbols[iconID]
