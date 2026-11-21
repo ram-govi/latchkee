@@ -88,7 +88,8 @@ hdiutil create -volname "Latchkee $version" -srcfolder "$BUILD/dmg" -fs HFS+ -fo
 codesign --timestamp --sign "Developer ID Application" "$dmg"
 
 step "Notarize (this waits for Apple, usually a few minutes)"
-submission=$(xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait --output-format plist)
+submission=$(xcrun notarytool submit "$dmg" --keychain-profile "$NOTARY_PROFILE" --wait --output-format plist) ||
+  fail "notarytool could not submit; is the \"$NOTARY_PROFILE\" profile stored? (see README.md)"
 status=$(plutil -extract status raw - <<<"$submission")
 id=$(plutil -extract id raw - <<<"$submission")
 if [[ "$status" != "Accepted" ]]; then
