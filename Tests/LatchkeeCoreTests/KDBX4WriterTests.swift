@@ -49,6 +49,15 @@ struct KDBX4WriterTests {
         // The full open is covered with the fast KDF elsewhere; this checks the header only.
     }
 
+    /// Decision 14: never save a payload the reader would refuse to reopen.
+    @Test func payloadOverTheLimitIsRefused() async throws {
+        let original = try await openFixture()
+        await #expect(throws: KDBXError.payloadTooLarge) {
+            _ = try await KDBX4Writer.serialize(original, key: CompositeKey(password: "test"),
+                                                settings: .init(kdf: Self.fastArgon2, maxPayload: 1024))
+        }
+    }
+
     @Test func everySaveUsesFreshRandomness() async throws {
         let original = try await openFixture()
         let (first, a) = try await saveAndReopen(original)

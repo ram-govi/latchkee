@@ -33,15 +33,15 @@ public struct AttachmentMetadata: Equatable, Sendable {
 public struct Entry: Sendable {
     public let node: KDBXNode
     public let path: [Int]
-    let binarySizes: [Int]
+    let binaries: [InnerHeader.Binary]
 
     /// The five standard string fields every KeePass entry has.
     public static let standardKeys: Set<String> = ["Title", "UserName", "Password", "URL", "Notes"]
 
-    init(node: KDBXNode, path: [Int], binarySizes: [Int]) {
+    init(node: KDBXNode, path: [Int], binaries: [InnerHeader.Binary]) {
         self.node = node
         self.path = path
-        self.binarySizes = binarySizes
+        self.binaries = binaries
     }
 
     public var id: UUID? { KDBXValues.uuid(node.child(named: "UUID")?.text) }
@@ -99,9 +99,17 @@ public struct Entry: Sendable {
         node.children(named: "Binary").compactMap { binary in
             guard let name = binary.child(named: "Key")?.text,
                   let ref = binary.child(named: "Value")?.attribute("Ref").flatMap({ Int($0) }) else { return nil }
-            let size = binarySizes.indices.contains(ref) ? binarySizes[ref] : nil
+            let size = binaries.indices.contains(ref) ? binaries[ref].size : nil
             return AttachmentMetadata(name: name, poolIndex: ref, size: size)
         }
+    }
+
+    /// The bytes of the attachment with this name, for the inspector's text
+    /// view and Export; nil when there is none or its reference is broken.
+    public func attachmentContent(named name: String) -> InnerHeader.Binary.Content? {
+        guard let ref = attachments.first(where: { $0.name == name })?.poolIndex,
+              binaries.indices.contains(ref) else { return nil }
+        return binaries[ref].content
     }
 
     /// Earlier versions of this entry, as stored (oldest first).
@@ -109,7 +117,7 @@ public struct Entry: Sendable {
         guard let historyIndex = node.children.firstIndex(where: { $0.name == "History" }) else { return [] }
         return node.children[historyIndex].children.enumerated().compactMap { index, child in
             child.name == "Entry"
-                ? Entry(node: child, path: path + [historyIndex, index], binarySizes: binarySizes)
+                ? Entry(node: child, path: path + [historyIndex, index], binaries: binaries)
                 : nil
         }
     }

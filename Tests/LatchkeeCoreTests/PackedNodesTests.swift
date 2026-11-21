@@ -90,7 +90,10 @@ struct PackedNodesTests {
         let key = try CompositeKey(password: "test")
         let data = try await KDBX4Writer.serialize(document, key: key, settings: .init(kdf: KDBX4WriterTests.fastArgon2))
         let reopened = try await KDBX4Reader.open(data: data, key: key)
-        #expect(reopened.root == document.root)
+        // The History's <Binary> references point into an empty pool, so the
+        // save drops them (Decision 13); everything else comes back unchanged.
+        let expected = AttachmentCompactor.compact(root: document.root, binaries: document.innerHeader.binaries).0
+        #expect(reopened.root == expected)
         let history = try #require(reopened.root.node(at: ["Root", "Group", "Entry", "History"]))
         #expect(history.hasPackedChildren)
         try #require(history.children.count == 2)

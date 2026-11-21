@@ -52,9 +52,9 @@ struct InnerHeaderTests {
             Self.field(3, [0x00, 9, 8, 7]))
         let inner = try InnerHeader(parsing: payload)
         #expect(inner.binaries == [
-            .init(flags: 1, data: Array("secret".utf8)),
-            .init(flags: 0, data: []),
-            .init(flags: 0, data: [9, 8, 7]),
+            .init(flags: 1, bytes: Array("secret".utf8)),
+            .init(flags: 0, bytes: []),
+            .init(flags: 0, bytes: [9, 8, 7]),
         ])
         #expect(inner.binaries[0].isProtected && !inner.binaries[1].isProtected)
         #expect(Array(payload[inner.xmlOffset...]) == Self.xml)

@@ -15,6 +15,8 @@ public enum TreeEditError: Error, Equatable, Sendable {
     /// A delete Decision 15 refuses: the root group, the recycle bin, a group
     /// containing the bin, or emptying a bin that doesn't exist or is off.
     case cannotDelete
+    /// An entry already has an attachment with this name.
+    case duplicateAttachmentName(String)
 }
 
 /// Changes to one entry, applied together by `TreeEditor.updateEntry(_:_:)` so a
@@ -57,6 +59,31 @@ public struct EntryChanges: Sendable {
         node.children[i].setChild(KDBXNode(name: "Key", content: .text(name)))
     }
 
+    /// Adds `<Binary><Key>name</Key><Value Ref="ref"/></Binary>` after the
+    /// entry's existing `<String>` and `<Binary>` elements and before `AutoType`
+    /// and `History`. `ref` comes from `TreeEditor.appendProtectedBinary`.
+    /// - Throws: `duplicateAttachmentName` when the entry already has one by
+    ///   that name (the editor form renames duplicates before this).
+    public mutating func addAttachment(name: String, ref: Int) throws(TreeEditError) {
+        guard !attachmentNames.contains(name) else { throw .duplicateAttachmentName(name) }
+        let binary = KDBXNode(name: "Binary", children: [
+            KDBXNode(name: "Key", content: .text(name)),
+            KDBXNode(name: "Value", attributes: [.init(name: "Ref", value: String(ref))]),
+        ])
+        node.insert(binary, after: ["String", "Binary"], before: ["AutoType", "History"])
+    }
+
+    /// Removes the entry's attachment with this name. History versions keep
+    /// their own references, so the bytes stay until History is trimmed
+    /// (CUJ 8, Non-Goal 11).
+    public mutating func removeAttachment(_ name: String) {
+        node.children.removeAll { $0.name == "Binary" && $0.child(named: "Key")?.text == name }
+    }
+
+    public var attachmentNames: [String] {
+        node.children(named: "Binary").compactMap { $0.child(named: "Key")?.text }
+    }
+
     private func stringIndex(_ key: String) -> Int? {
         node.children.firstIndex { $0.name == "String" && $0.child(named: "Key")?.text == key }
     }
@@ -80,8 +107,8 @@ public struct EntryChanges: Sendable {
 /// `<History>`, sets `LastModificationTime`, then trims the history to the
 /// database's `HistoryMaxItems` and `HistoryMaxSize`.
 ///
-/// Attachments are not added, removed, or replaced: `<Binary>` references index
-/// into the inner-header pool, which the writer emits unchanged.
+/// Attachments are added by appending a protected pool item and referencing
+/// it; the writer compacts the pool on save (Decision 13).
 public struct TreeEditor: Sendable {
     public private(set) var document: KDBX4Document
     private let now: @Sendable () -> Date
@@ -183,6 +210,15 @@ public struct TreeEditor: Sendable {
         // Removing the entry can shift the target group's index, so look it up again.
         guard let target = group(id: groupID) else { throw .groupNotFound(groupID) }
         document.root.modify(at: target.path) { $0.insert(moved, after: ["Entry"], before: ["Group"]) }
+    }
+
+    // MARK: Attachments (Decisions 13 and 14, Phase 4 step 4)
+
+    /// Appends a file's bytes to the pool as a new protected item and returns
+    /// its index. It does not touch any entry: pass the index to
+    /// `EntryChanges.addAttachment` in the same commit.
+    public mutating func appendProtectedBinary(_ bytes: SecureBytes) -> Int {
+        document.innerHeader.addProtectedBinary(bytes)
     }
 
     // MARK: Group edits (Decision 15, Phase 4 step 3)
@@ -359,7 +395,7 @@ public struct TreeEditor: Sendable {
     private func trimHistory(of history: inout KDBXNode, vault: Vault) {
         let maxItems = vault.historyMaxItems ?? Self.defaultHistoryMaxItems
         let maxSize = vault.historyMaxSize ?? Self.defaultHistoryMaxSize
-        let binarySizes = vault.binarySizes
+        let binaries = vault.binaries
         func entryCount() -> Int { history.children.count(where: { $0.name == "Entry" }) }
         func dropOldest() {
             if let i = history.children.firstIndex(where: { $0.name == "Entry" }) { history.children.remove(at: i) }
@@ -370,7 +406,7 @@ public struct TreeEditor: Sendable {
         }
         if maxSize >= 0 {
             func totalSize() -> Int {
-                history.children.reduce(0) { $0 + ($1.name == "Entry" ? Self.estimatedSize($1, binarySizes) : 0) }
+                history.children.reduce(0) { $0 + ($1.name == "Entry" ? Self.estimatedSize($1, binaries) : 0) }
             }
             while entryCount() > 0, totalSize() > maxSize { dropOldest() }
         }
@@ -378,17 +414,17 @@ public struct TreeEditor: Sendable {
 
     /// Approximate stored size of a history entry: its text and secret bytes plus
     /// referenced attachments, close to how KeePass and KeePassXC count it.
-    static func estimatedSize(_ node: KDBXNode, _ binarySizes: [Int]) -> Int {
+    static func estimatedSize(_ node: KDBXNode, _ binaries: [InnerHeader.Binary]) -> Int {
         var size: Int
         switch node.content {
         case .none: size = 0
         case .text(let text): size = text.utf8.count
         case .protected(let secret): size = secret.count
         }
-        if node.name == "Value", let ref = node.attribute("Ref").flatMap(Int.init), binarySizes.indices.contains(ref) {
-            size += binarySizes[ref]
+        if node.name == "Value", let ref = node.attribute("Ref").flatMap(Int.init), binaries.indices.contains(ref) {
+            size += binaries[ref].size
         }
-        return node.children.reduce(size) { $0 + estimatedSize($1, binarySizes) }
+        return node.children.reduce(size) { $0 + estimatedSize($1, binaries) }
     }
 
     // MARK: Recycle bin and deletions

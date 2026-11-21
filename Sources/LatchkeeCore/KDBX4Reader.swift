@@ -3,7 +3,8 @@ import Foundation
 /// A decrypted KDBX 4 database: the parsed headers and the XML node tree.
 public struct KDBX4Document: Sendable {
     public let header: KDBX4Header
-    public let innerHeader: InnerHeader
+    /// `var` so `TreeEditor` can append to the attachment pool (Decision 13).
+    public var innerHeader: InnerHeader
     /// The tree edits change and saving writes (Decision 6).
     public var root: KDBXNode
 }

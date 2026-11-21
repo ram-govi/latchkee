@@ -22,6 +22,9 @@ public enum KDBXError: Error, Equatable, Sendable {
     case unwritableCharacter(element: String)
     /// The system random number generator failed; nothing was written.
     case randomGenerationFailed
+    /// The decompressed database would be over the reader's 512 MiB limit, so
+    /// the saved file could not be reopened (Decision 14); nothing was written.
+    case payloadTooLarge
 
     static let twofishUUID = UUID(uuidString: "AD68F29F-576F-4BB9-A36A-D47AF965346C")!
 
@@ -61,6 +64,8 @@ public enum KDBXError: Error, Equatable, Sendable {
             "The database contents are damaged (XML error near line \(line))."
         case .randomGenerationFailed:
             "The database could not be saved because the system's random number generator failed. Try again."
+        case .payloadTooLarge:
+            "The database is too large to save (over 512 MiB). Remove large attachments and save again."
         case .unwritableCharacter(let element):
             "A \(element) value contains an invisible control character that can't be saved. Remove it and save again."
         }

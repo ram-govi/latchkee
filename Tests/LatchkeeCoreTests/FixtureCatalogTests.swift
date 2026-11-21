@@ -47,7 +47,7 @@ struct FixtureCatalogTests {
             node.attributes.removeAll { $0.name == "Ref" }
             let resolved = Int(ref).flatMap { pool.indices.contains($0) ? pool[$0] : nil }
             node.attributes.append(.init(name: "ResolvedBytes",
-                                         value: resolved.map { Data($0.data).base64EncodedString() } ?? "missing"))
+                                         value: resolved.map { $0.withUnsafeBytes { Data($0) }.base64EncodedString() } ?? "missing"))
             return node
         }
         node.children = node.children.map { resolve($0, pool: pool, inBinary: node.name == "Binary") }

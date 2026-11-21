@@ -57,6 +57,48 @@ struct SecretBufferTests {
         }
     }
 
+    static func headerWithBinaries(_ items: [(UInt8, [UInt8])]) -> [UInt8] {
+        var out: [UInt8] = [1] + Int32(4).littleEndianBytes + UInt32(3).littleEndianBytes
+            + [2] + Int32(64).littleEndianBytes + [UInt8](repeating: 7, count: 64)
+        for (flags, bytes) in items { out += [3] + Int32(bytes.count + 1).littleEndianBytes + [flags] + bytes }
+        return out + [0] + Int32(0).littleEndianBytes
+    }
+
+    @Test func flaggedAttachmentParsesAsProtectedAndRoundTrips() throws {
+        let payload = Self.headerWithBinaries([(1, Array("secret".utf8)), (0, [9, 8]), (1, [])])
+        let inner = try InnerHeader(parsing: payload)
+        guard case .protected(let secret) = inner.binaries[0].content else {
+            Issue.record("flagged item is not protected")
+            return
+        }
+        #expect(secret.unsafeCopy() == Array("secret".utf8))
+        #expect(inner.binaries[1].content == .plain([9, 8]))
+        #expect(inner.binaries[2].size == 0)
+        #expect(inner.serialize() == payload)
+    }
+
+    /// Lock releases the document; the last release wipes and frees the item.
+    @Test func protectedAttachmentIsReleasedWithTheLastDocument() throws {
+        weak var weakSecret: SecureBytes?
+        do {
+            let inner = try InnerHeader(parsing: Self.headerWithBinaries([(1, Array("secret".utf8))]))
+            var document = KDBX4Document(header: try KDBX4Header(parsing: RealFixture.bytes), innerHeader: inner,
+                                         root: KDBXNode(name: "KeePassFile"))
+            if case .protected(let secret) = document.innerHeader.binaries[0].content { weakSecret = secret }
+            #expect(weakSecret != nil)
+            document.root = KDBXNode(name: "KeePassFile")
+        }
+        #expect(weakSecret == nil)
+    }
+
+    @Test func addProtectedBinaryAlwaysAppends() throws {
+        var inner = try InnerHeader(parsing: Self.headerWithBinaries([(0, Array("same".utf8))]))
+        let index = inner.addProtectedBinary(SecureBytes(copying: Array("same".utf8)))
+        #expect(index == 1)
+        #expect(inner.binaries.count == 2)
+        #expect(inner.binaries[1].isProtected)
+    }
+
     @Test func innerHeaderHoldsStreamKeyInSecureBytes() throws {
         let key = (0..<64).map { UInt8($0) }
         let payload: [UInt8] = [1] + Int32(4).littleEndianBytes + UInt32(3).littleEndianBytes

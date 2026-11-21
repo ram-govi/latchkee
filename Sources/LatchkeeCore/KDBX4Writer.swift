@@ -15,6 +15,10 @@ public enum KDBX4Writer {
         var cipher: PayloadCipher?
         var compression: PayloadCompression?
         var kdf: KDFParameters?
+        /// The largest decompressed payload a save may write: the reader's
+        /// limit, so Latchkee never saves a file it can't reopen (Decision 14).
+        /// Lowered by tests.
+        var maxPayload = ZlibCodec.defaultMaxOutput
     }
 
     public static func serialize(_ document: KDBX4Document, key: CompositeKey) async throws(KDBXError) -> Data {
@@ -33,7 +37,11 @@ public enum KDBX4Writer {
         var kdfDictionary = settings.kdf.map(dictionary(for:)) ?? header.kdfDictionary
         kdfDictionary.set("S", .bytes(try randomBytes(32)))
         let kdf = try KDBX4Header.kdfParameters(from: kdfDictionary)
+        // Compact a copy of the attachment pool (Decision 13); the in-memory
+        // document is not changed.
+        let (root, binaries) = AttachmentCompactor.compact(root: document.root, binaries: document.innerHeader.binaries)
         var inner = document.innerHeader
+        inner.binaries = binaries
         inner.streamKey = try secureRandomBytes(64)
 
         // 2. Header and keys.
@@ -50,9 +58,13 @@ public enum KDBX4Writer {
 
         // 3. Payload: inner header + XML, compressed, encrypted, framed.
         var payload = inner.serialize()
-        var xml = try XMLTreeWriter.write(document.root, innerHeader: inner)
+        var xml = try XMLTreeWriter.write(root, innerHeader: inner)
         payload += xml
         wipe(&xml)
+        guard payload.count <= settings.maxPayload else {
+            wipe(&payload)
+            throw .payloadTooLarge
+        }
         var compressed = compression == .gzip ? ZlibCodec.deflate(payload) : payload
         wipe(&payload)
         let ciphertext: [UInt8]

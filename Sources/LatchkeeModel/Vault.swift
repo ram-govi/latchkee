@@ -4,11 +4,12 @@ import LatchkeeCore
 /// Read-only view of an opened database (design item 28).
 public struct Vault: Sendable {
     public let document: KDBX4Document
-    let binarySizes: [Int]
+    /// The attachment pool, passed to every `Group` and `Entry` view.
+    public let binaries: [InnerHeader.Binary]
 
     public init(document: KDBX4Document) {
         self.document = document
-        binarySizes = document.innerHeader.binaries.map(\.data.count)
+        binaries = document.innerHeader.binaries
     }
 
     private var meta: KDBXNode? { document.root.child(named: "Meta") }
@@ -32,7 +33,7 @@ public struct Vault: Sendable {
         guard let rootIndex = document.root.children.firstIndex(where: { $0.name == "Root" }) else { return nil }
         let root = document.root.children[rootIndex]
         guard let groupIndex = root.children.firstIndex(where: { $0.name == "Group" }) else { return nil }
-        return Group(node: root.children[groupIndex], path: [rootIndex, groupIndex], binarySizes: binarySizes)
+        return Group(node: root.children[groupIndex], path: [rootIndex, groupIndex], binaries: binaries)
     }
 
     /// Every current entry (not history), depth first, with its group names.

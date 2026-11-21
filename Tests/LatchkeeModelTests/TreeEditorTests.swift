@@ -116,7 +116,7 @@ struct TreeEditorTests {
         // Mail holds a 2,048-byte attachment; allow room for one snapshot of it only.
         let mail = try #require(try Self.editor().vault.entry(id: Self.mailID))
         let limit = TreeEditor.estimatedSize(mail.node.removingChildren(named: "History"),
-                                             [3, 2048]) + 16
+                                             mail.binaries) + 16
         var editor = try Self.editor(Self.xml(replacingMeta: "<HistoryMaxSize>6291456</HistoryMaxSize>",
                                               with: "<HistoryMaxSize>\(limit)</HistoryMaxSize>"))
         try editor.setField("Title", to: .text("A"), in: Self.mailID)

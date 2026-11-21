@@ -5,7 +5,7 @@ import LatchkeeCore
 public struct Group: Sendable {
     public let node: KDBXNode
     public let path: [Int]
-    let binarySizes: [Int]
+    let binaries: [InnerHeader.Binary]
 
     public var id: UUID? { KDBXValues.uuid(node.child(named: "UUID")?.text) }
     public var name: String { node.child(named: "Name")?.text ?? "" }
@@ -15,13 +15,13 @@ public struct Group: Sendable {
 
     public var groups: [Group] {
         node.children.enumerated().compactMap { index, child in
-            child.name == "Group" ? Group(node: child, path: path + [index], binarySizes: binarySizes) : nil
+            child.name == "Group" ? Group(node: child, path: path + [index], binaries: binaries) : nil
         }
     }
 
     public var entries: [Entry] {
         node.children.enumerated().compactMap { index, child in
-            child.name == "Entry" ? Entry(node: child, path: path + [index], binarySizes: binarySizes) : nil
+            child.name == "Entry" ? Entry(node: child, path: path + [index], binaries: binaries) : nil
         }
     }
 }
