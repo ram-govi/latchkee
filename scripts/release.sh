@@ -25,7 +25,8 @@ tag=$(git describe --exact-match --tags HEAD 2>/dev/null) || fail "HEAD has no t
 version=${BASH_REMATCH[1]}
 build_number=$(git rev-list --count HEAD)
 
-security find-identity -v -p codesigning | grep -q '"Developer ID Application:' ||
+identities=$(security find-identity -v -p codesigning)
+grep -q '"Developer ID Application:' <<<"$identities" ||
   fail "no Developer ID Application certificate in the keychain (see README.md)."
 profile_found=false
 for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
@@ -67,9 +68,14 @@ app="$BUILD/export/Latchkee.app"
 
 step "Check the app's signature"
 codesign --verify --deep --strict --verbose=2 "$app"
-codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q "keychain-access-groups" ||
+# Captured first: with pipefail, grep -q closing the pipe early would make
+# codesign's broken pipe fail the check.
+entitlements=$(codesign -d --entitlements - --xml "$app" 2>/dev/null)
+grep -q "keychain-access-groups" <<<"$entitlements" ||
   fail "the app is missing keychain-access-groups; Touch ID would not work (check the profile)."
-codesign -d --verbose=2 "$app" 2>&1 | grep -q "flags=.*runtime" || fail "Hardened Runtime is off."
+details=$(codesign -d --verbose=2 "$app" 2>&1)
+grep -q "flags=.*runtime" <<<"$details" || fail "Hardened Runtime is off."
+grep -q "Authority=Developer ID Application" <<<"$details" || fail "the app is not signed with Developer ID."
 
 # --- Disk image, notarization, stapling -------------------------------------
 
