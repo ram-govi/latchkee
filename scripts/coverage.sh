@@ -22,7 +22,10 @@ gate_for() {
 cd "$(dirname "$0")/.."
 # Derive the build folder from the codecov path: `swift build --show-bin-path`
 # would rebuild the tests without coverage.
-codecov_dir=$(dirname "$(swift test --show-codecov-path)")
+# scripts/ci-local.sh builds into its own folder and passes it here.
+scratch=()
+[[ -n "${LATCHKEE_SCRATCH_PATH:-}" ]] && scratch=(--scratch-path "$LATCHKEE_SCRATCH_PATH")
+codecov_dir=$(dirname "$(swift test ${scratch[@]+"${scratch[@]}"} --show-codecov-path)")
 bin_path=$(dirname "$codecov_dir")
 profdata="$codecov_dir/default.profdata"
 [[ -f "$profdata" ]] || { echo "No coverage data at $profdata; run swift test --enable-code-coverage first." >&2; exit 1; }

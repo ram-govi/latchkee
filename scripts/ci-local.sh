@@ -7,11 +7,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# A build folder of its own, so an editor or language server building into
+# .build at the same time can't replace the test bundles mid-run.
+export LATCHKEE_SCRATCH_PATH=.build/ci
+scratch=(--scratch-path "$LATCHKEE_SCRATCH_PATH")
+
 step_build() {
   echo "== Build (warnings fail)"
   # A clean build, so the warning check sees every file, not just changed ones.
-  rm -rf .build/out .build/debug .build/arm64-apple-macosx
-  swift build --build-tests --enable-code-coverage 2>&1 | tee build.log
+  rm -rf "$LATCHKEE_SCRATCH_PATH"
+  swift build "${scratch[@]}" --build-tests --enable-code-coverage 2>&1 | tee build.log
   if grep -q "warning:" build.log; then
     grep "warning:" build.log
     exit 1
@@ -20,7 +25,7 @@ step_build() {
 
 step_test() {
   echo "== Test"
-  swift test --skip-build --enable-code-coverage
+  swift test "${scratch[@]}" --skip-build --enable-code-coverage
 }
 
 step_coverage() {
