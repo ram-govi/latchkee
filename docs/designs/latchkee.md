@@ -60,6 +60,7 @@ Accepted gaps. Each is stated so that nobody assumes otherwise.
 *   A removed attachment stays in History and in backups (Non-Goal 11).
 *   Fixtures from KeePass 2.x, Strongbox, and KeePassium may never be made (Question 6). Round-trip fidelity for those clients stays untested until they are.
 *   An Export interrupted by a crash can leave a partial file at the location the user chose, because Export does not use `.atomic` (Decision 14).
+*   While the entry editor is open, custom field values, protected ones included, are ordinary `String`s in the form, as the password already is. They are released when the sheet closes but cannot be wiped.
 
 ## Open Questions
 
@@ -764,6 +765,7 @@ Each step's pull request lists the items it touches; an item that spans steps sa
         *   `EntryChanges.renameField(_ old: String, to new: String) throws(TreeEditError)` changes `<Key>` in place. It throws `invalidFieldName` when the new name breaks Decision 16 or either name is a standard field.
         *   `setField` and `removeField` are unchanged.
         *   `Entry.standardKeys` becomes `public`, so the form uses the same list.
+        *   **As built:** the form's name checks live in `LatchkeeModel` as `CustomFieldNames.problems(_:)`, so they are unit-tested; the app maps each problem to its message. A new row may take a name another row is renaming away from, because renames are applied before new fields. Swift does not infer typed throws for closures, so a closure that throws must be written `{ (changes: inout EntryChanges) throws(TreeEditError) in ... }`. `addEntry`'s trailing `changes` closure (planned for step 4) was added in step 2, so a new entry gets its custom fields without a History version.
     *   **Step 3:**
         *   `addGroup(to parent: UUID, name: String) throws(TreeEditError) -> UUID`: a new UUID, `IconID` 48, and `newTimes`; appended as the parent's last child.
         *   `updateGroup(_ id: UUID, name: String, notes: String, iconID: Int) throws(TreeEditError)`, with the Decision 15 rules for `CustomIconUUID` and `<Notes>`; sets `LastModificationTime`.

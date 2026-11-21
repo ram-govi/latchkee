@@ -97,8 +97,13 @@ struct VaultSplitView: View {
                     .help("Lock (⌘L)")
             }
         }
-        .sheet(item: Binding(get: { model.editingEntry }, set: { model.editingEntry = $0 })) { form in
-            EntryEditorView(form: form)
+        .sheet(item: Binding(get: { model.editingEntry }, set: { model.editingEntry = $0 })) { initial in
+            // Edits go straight to the model's copy. While the sheet closes,
+            // `editingEntry` is already nil, so reads fall back to the form it
+            // opened with and writes are dropped.
+            EntryEditorView(form: Binding(
+                get: { model.editingEntry ?? initial },
+                set: { if model.editingEntry?.id == $0.id { model.editingEntry = $0 } }))
         }
         .confirmationDialog("Delete this entry permanently?", isPresented: $confirmsPermanentDelete) {
             Button("Delete Permanently", role: .destructive) { model.deleteSelectedEntry() }

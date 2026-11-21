@@ -35,7 +35,8 @@ public struct Entry: Sendable {
     public let path: [Int]
     let binarySizes: [Int]
 
-    static let standardKeys: Set<String> = ["Title", "UserName", "Password", "URL", "Notes"]
+    /// The five standard string fields every KeePass entry has.
+    public static let standardKeys: Set<String> = ["Title", "UserName", "Password", "URL", "Notes"]
 
     init(node: KDBXNode, path: [Int], binarySizes: [Int]) {
         self.node = node

@@ -6,6 +6,9 @@ public enum TreeEditError: Error, Equatable, Sendable {
     case groupNotFound(UUID)
     /// The document has no `<Root><Group>`.
     case missingRootGroup
+    /// A custom field name that Decision 16 refuses: empty, already used in the
+    /// entry, or a standard field name; or a rename of a standard field.
+    case invalidFieldName(String)
 }
 
 /// Changes to one entry, applied together by `TreeEditor.updateEntry(_:_:)` so a
@@ -32,6 +35,24 @@ public struct EntryChanges: Sendable {
         } else {
             node.children.removeAll { $0.name == "String" && $0.child(named: "Key")?.text == key }
         }
+    }
+
+    /// Renames a custom field in place, keeping its position and value
+    /// (Decision 16). `new` is trimmed of leading and trailing white space;
+    /// names compare case-sensitively, as KDBX keys do.
+    /// - Throws: `invalidFieldName` when `old` doesn't exist or is a standard
+    ///   field, or the new name is empty, standard, or used by another field.
+    public mutating func renameField(_ old: String, to new: String) throws(TreeEditError) {
+        let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !Entry.standardKeys.contains(old) else { throw .invalidFieldName(old) }
+        guard !name.isEmpty, !Entry.standardKeys.contains(name) else { throw .invalidFieldName(name) }
+        guard let i = stringIndex(old) else { throw .invalidFieldName(old) }
+        guard name == old || stringIndex(name) == nil else { throw .invalidFieldName(name) }
+        node.children[i].setChild(KDBXNode(name: "Key", content: .text(name)))
+    }
+
+    private func stringIndex(_ key: String) -> Int? {
+        node.children.firstIndex { $0.name == "String" && $0.child(named: "Key")?.text == key }
     }
 
     public mutating func setTags(_ tags: [String]) {
@@ -73,11 +94,13 @@ public struct TreeEditor: Sendable {
     // MARK: Entry edits
 
     /// Applies `changes` to an entry. Nothing is recorded if they leave it unchanged.
-    public mutating func updateEntry(_ id: UUID, _ changes: (inout EntryChanges) -> Void) throws(TreeEditError) {
+    /// If `changes` throws, the entry is left as it was.
+    public mutating func updateEntry(_ id: UUID,
+                                     _ changes: (inout EntryChanges) throws(TreeEditError) -> Void) throws(TreeEditError) {
         let vault = vault
         guard let entry = vault.entry(id: id) else { throw .entryNotFound(id) }
         var draft = EntryChanges(node: entry.node)
-        changes(&draft)
+        try changes(&draft)
         guard draft.node != entry.node else { return }
 
         var updated = draft.node
@@ -101,7 +124,9 @@ public struct TreeEditor: Sendable {
     @discardableResult
     public mutating func addEntry(to groupID: UUID, title: String = "", userName: String = "",
                                   password: SecureBytes? = nil, url: String = "",
-                                  notes: String = "", tags: [String] = []) throws(TreeEditError) -> UUID {
+                                  notes: String = "", tags: [String] = [],
+                                  _ changes: (inout EntryChanges) throws(TreeEditError) -> Void = { _ in }
+    ) throws(TreeEditError) -> UUID {
         guard let group = group(id: groupID) else { throw .groupNotFound(groupID) }
         let id = UUID()
         var draft = EntryChanges(node: KDBXNode(name: "Entry", children: [
@@ -115,6 +140,8 @@ public struct TreeEditor: Sendable {
         draft.setField("URL", to: .text(url))
         draft.setField("Notes", to: .text(notes))
         if !tags.isEmpty { draft.setTags(tags) }
+        // Applied before the entry is inserted, so a new entry has no History.
+        try changes(&draft)
         let entry = draft.node
         document.root.modify(at: group.path) { $0.insert(entry, after: ["Entry"], before: ["Group"]) }
         return id

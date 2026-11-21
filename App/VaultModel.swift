@@ -326,6 +326,13 @@ final class VaultModel {
         malloc_zone_pressure_relief(nil, 0)
     }
 
+    /// Copies a form's secret `String` into `SecureBytes` and wipes the
+    /// intermediate array; the `String` itself can't be wiped.
+    private static func secure(_ text: String) -> SecureBytes {
+        var bytes = Array(text.utf8)
+        return SecureBytes(consuming: &bytes)
+    }
+
     // MARK: Locking
 
     /// Drops the vault, the search index, and all derived lists (CUJ 4, Phase 1 part).
@@ -419,13 +426,24 @@ final class VaultModel {
     @discardableResult
     func commit(_ form: EntryForm) -> Bool {
         guard var editor else { return false }
-        var password = Array(form.password.utf8)
-        defer { for i in password.indices { password[i] = 0 } }
-        let secret = SecureBytes(copying: password)
+        let secret = Self.secure(form.password)
+        // Custom fields (Decision 16), in one updateEntry call so one form save
+        // is one History version: removals, then renames, then values.
+        let fieldValues: [(name: String, value: FieldValue)] = form.fields.map { row in
+            (row.trimmedName, row.isProtected ? .protected(Self.secure(row.value)) : .text(row.value))
+        }
+        let applyFields = { (changes: inout EntryChanges) throws(TreeEditError) in
+            for name in form.removedFields { changes.removeField(name) }
+            for row in form.fields where row.isRenamed {
+                if let original = row.originalName { try changes.renameField(original, to: row.trimmedName) }
+            }
+            for field in fieldValues { changes.setField(field.name, to: field.value) }
+        }
         let id: UUID
         do {
             if let existing = form.entryID {
-                try editor.updateEntry(existing) { changes in
+                try editor.updateEntry(existing) { (changes: inout EntryChanges) throws(TreeEditError) in
+                    try applyFields(&changes)
                     changes.setField("Title", to: .text(form.title))
                     changes.setField("UserName", to: .text(form.userName))
                     changes.setField("Password", to: .protected(secret))
@@ -436,8 +454,14 @@ final class VaultModel {
                 id = existing
             } else {
                 id = try editor.addEntry(to: form.groupID, title: form.title, userName: form.userName,
-                                         password: secret, url: form.url, notes: form.notes, tags: form.tagList)
+                                         password: secret, url: form.url, notes: form.notes, tags: form.tagList,
+                                         applyFields)
             }
+        } catch .invalidFieldName(let name) {
+            // The form checks the same rules, so this means they disagree; keep
+            // the sheet open so nothing typed is lost.
+            errorMessage = "The field name “\(name)” can't be used. Field names must be unique in the entry and can't be Title, UserName, Password, URL, or Notes."
+            return false
         } catch {
             errorMessage = "The entry couldn't be saved because it no longer exists. It may have been removed by a reload."
             editingEntry = nil
@@ -565,7 +589,11 @@ final class VaultModel {
     /// and nothing is overwritten, and then it locks.
     private func autoLockFired() {
         guard isUnlocked else { return lock() }
-        if let form = editingEntry { commit(form) }
+        // Commit an open form only when Done would be enabled; one with errors
+        // is discarded rather than saved half-valid.
+        if let form = editingEntry {
+            if form.canCommit { commit(form) } else { editingEntry = nil }
+        }
         guard hasUnsavedChanges, let editor else { return lock() }
         Task {
             if await saveChanges(quietly: true) {

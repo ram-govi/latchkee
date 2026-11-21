@@ -229,6 +229,99 @@ struct TreeEditorTests {
         #expect(throws: TreeEditError.groupNotFound(missing)) { try editor.addEntry(to: missing) }
     }
 
+    // MARK: Custom fields (Decision 16, Phase 4 step 2)
+
+    @Test(arguments: ["", "   ", "PIN", "Title", "Password", "Notes"])
+    func renameRefusesInvalidNames(_ name: String) throws {
+        var editor = try Self.editor()
+        #expect(throws: TreeEditError.self) {
+            try editor.updateEntry(Self.mailID) { (c: inout EntryChanges) throws(TreeEditError) in try c.renameField("Account", to: name) }
+        }
+        // A refused rename leaves the entry unchanged, with no History version.
+        let entry = try #require(editor.vault.entry(id: Self.mailID))
+        #expect(entry.customFields.map(\.key) == ["PIN", "Account"])
+        #expect(entry.history.count == 1)
+    }
+
+    @Test func renameRefusesStandardAndMissingFields() throws {
+        var editor = try Self.editor()
+        #expect(throws: TreeEditError.invalidFieldName("Title")) {
+            try editor.updateEntry(Self.mailID) { (c: inout EntryChanges) throws(TreeEditError) in try c.renameField("Title", to: "Name") }
+        }
+        #expect(throws: TreeEditError.invalidFieldName("Missing")) {
+            try editor.updateEntry(Self.mailID) { (c: inout EntryChanges) throws(TreeEditError) in try c.renameField("Missing", to: "Other") }
+        }
+    }
+
+    @Test func fieldNamedLikeAStandardFieldInOtherCaseIsAllowed() throws {
+        var editor = try Self.editor()
+        try editor.updateEntry(Self.mailID) { (c: inout EntryChanges) throws(TreeEditError) in try c.renameField("Account", to: "password") }
+        let entry = try #require(editor.vault.entry(id: Self.mailID))
+        #expect(entry.customFields.map(\.key) == ["PIN", "password"])
+        #expect(ModelViewTests.string(entry.password) == "hunter2")
+    }
+
+    @Test func renameKeepsPositionAndValueAndTrims() throws {
+        var editor = try Self.editor()
+        try editor.updateEntry(Self.mailID) { (c: inout EntryChanges) throws(TreeEditError) in try c.renameField("PIN", to: "  Card PIN ") }
+        let entry = try #require(editor.vault.entry(id: Self.mailID))
+        #expect(entry.customFields.map(\.key) == ["Card PIN", "Account"])
+        #expect(entry.field("Card PIN")?.isProtected == true)
+    }
+
+    @Test func removeThenRenameOntoTheRemovedNameInOneCommit() throws {
+        var editor = try Self.editor()
+        try editor.updateEntry(Self.mailID) { (c: inout EntryChanges) throws(TreeEditError) in
+            c.removeField("PIN")
+            try c.renameField("Account", to: "PIN")
+        }
+        let entry = try #require(editor.vault.entry(id: Self.mailID))
+        #expect(entry.customFields == [CustomField(key: "PIN", value: .text("42"))])
+        #expect(entry.history.count == 2)
+    }
+
+    @Test func oneFormSaveAddsOneHistoryVersion() throws {
+        var editor = try Self.editor()
+        try editor.updateEntry(Self.mailID) { (c: inout EntryChanges) throws(TreeEditError) in
+            c.removeField("Account")
+            try c.renameField("PIN", to: "Card PIN")
+            c.setField("Card PIN", to: .protected(Self.secret("9999")))
+            c.setField("Recovery code", to: .protected(Self.secret("r-123")))
+            c.setField("Title", to: .text("Mail 2"))
+        }
+        let entry = try #require(editor.vault.entry(id: Self.mailID))
+        #expect(entry.history.count == 2)
+        #expect(entry.history.last?.customFields.map(\.key) == ["PIN", "Account"])
+        #expect(entry.customFields.map(\.key) == ["Card PIN", "Recovery code"])
+    }
+
+    @Test func newEntryTakesFieldsWithoutHistory() throws {
+        var editor = try Self.editor()
+        let plain = try editor.addEntry(to: Self.bankingID, title: "Plain")
+        let withFields = try editor.addEntry(to: Self.bankingID, title: "Fields") {
+            $0.setField("Recovery code", to: .protected(Self.secret("r-1")))
+        }
+        #expect(editor.vault.entry(id: plain)?.customFields.isEmpty == true)
+        let entry = try #require(editor.vault.entry(id: withFields))
+        #expect(entry.history.isEmpty)
+        #expect(entry.field("Recovery code")?.isProtected == true)
+    }
+
+    @Test func protectedFieldSurvivesSaveAndReopen() async throws {
+        var editor = try Self.editor()
+        try editor.updateEntry(Self.mailID) {
+            $0.setField("Recovery code", to: .protected(Self.secret("r-123")))
+        }
+        let key = try CompositeKey(password: "test")
+        let data = try await KDBX4Writer.serialize(editor.document, key: key)
+        let reopened = Vault(document: try await KDBX4Reader.open(data: data, key: key))
+        let field = try #require(reopened.entry(id: Self.mailID)?.field("Recovery code"))
+        #expect(field.isProtected)
+        if case .protected(let secret) = field {
+            #expect(ModelViewTests.string(secret) == "r-123")
+        }
+    }
+
     // MARK: Saving
 
     @Test func editsSurviveWriteAndReopen() async throws {

@@ -2,11 +2,28 @@ import LatchkeeCore
 import LatchkeeModel
 import SwiftUI
 
-/// The fields the editor sheet changes. Custom fields and attachments are kept
-/// as they are (design item 29: attachments aren't edited in Phase 3).
+/// One custom field row in the editor (Decision 16).
+struct FieldRow: Identifiable, Equatable {
+    let id = UUID()
+    /// The field's name when the form opened; nil for a row added in the form.
+    let originalName: String?
+    var name: String
+    /// Like the password, a `String` only while the sheet is open.
+    var value: String
+    var isProtected: Bool
+
+    var nameRow: CustomFieldNames.Row { CustomFieldNames.Row(originalName: originalName, name: name) }
+    var trimmedName: String { nameRow.trimmedName }
+    var isRenamed: Bool { nameRow.isRenamed }
+}
+
+/// The fields the editor sheet changes. Attachments are kept as they are
+/// (attachments are edited from Phase 4 step 4).
 ///
-/// The password is a `String` only while the sheet is open, like Reveal in the
-/// detail view; it goes back into `SecureBytes` on commit.
+/// The password and custom field values are `String`s only while the sheet is
+/// open, like Reveal in the detail view; they go back into `SecureBytes` on
+/// commit. The sheet edits the model's copy (`VaultModel.editingEntry`), so
+/// auto-lock commits what the user typed.
 struct EntryForm: Identifiable {
     let id = UUID()
     /// nil for a new entry.
@@ -18,6 +35,9 @@ struct EntryForm: Identifiable {
     var url: String
     var notes: String
     var tags: String
+    var fields: [FieldRow] = []
+    /// Original names of fields removed in the form, removed first on commit.
+    var removedFields: [String] = []
 
     init(newIn groupID: UUID) {
         entryID = nil
@@ -39,6 +59,50 @@ struct EntryForm: Identifiable {
         url = entry.url
         notes = entry.notes
         tags = entry.tags.joined(separator: ", ")
+        fields = entry.customFields.map { field in
+            switch field.value {
+            case .text(let text):
+                FieldRow(originalName: field.key, name: field.key, value: text, isProtected: false)
+            case .protected(let secret):
+                FieldRow(originalName: field.key, name: field.key,
+                         value: String(decoding: secret.unsafeCopy(), as: UTF8.self), isProtected: true)
+            }
+        }
+    }
+
+    mutating func addField() {
+        fields.append(FieldRow(originalName: nil, name: "", value: "", isProtected: false))
+    }
+
+    mutating func removeField(_ id: FieldRow.ID) {
+        guard let i = fields.firstIndex(where: { $0.id == id }) else { return }
+        if let original = fields[i].originalName { removedFields.append(original) }
+        fields.remove(at: i)
+    }
+
+    /// Clears the secret `String`s before the form is dropped.
+    mutating func clearSecrets() {
+        password = ""
+        for i in fields.indices { fields[i].value = "" }
+    }
+
+    /// The Decision 16 problem with a row's name, as shown under the row.
+    func fieldError(_ row: FieldRow) -> String? {
+        guard let index = fields.firstIndex(where: { $0.id == row.id }) else { return nil }
+        switch CustomFieldNames.problem(at: index, in: fields.map(\.nameRow)) {
+        case nil: return nil
+        case .empty: return "Enter a field name."
+        case .standard(let name): return "“\(name)” is a standard field name."
+        case .duplicate(let name): return "Another field is already named “\(name)”."
+        case .swap: return "Rename one of these fields first; two fields can't swap names in one edit."
+        }
+    }
+
+    var hasFieldErrors: Bool { CustomFieldNames.problems(fields.map(\.nameRow)).contains { $0 != nil } }
+
+    /// Done is enabled; auto-lock commits only such a form.
+    var canCommit: Bool {
+        !title.trimmingCharacters(in: .whitespaces).isEmpty && !hasFieldErrors
     }
 
     var isNew: Bool { entryID == nil }
@@ -54,7 +118,9 @@ struct EntryForm: Identifiable {
 /// to the open database in memory; ⌘S writes them to disk.
 struct EntryEditorView: View {
     @Environment(VaultModel.self) private var model
-    @State var form: EntryForm
+    /// The model's copy (`VaultModel.editingEntry`), so every keystroke is
+    /// what auto-lock commits.
+    @Binding var form: EntryForm
     @State private var revealsPassword = false
     @State private var showsGenerator = false
     @FocusState private var focusedField: Field?
@@ -109,6 +175,7 @@ struct EntryEditorView: View {
                         .textContentType(.URL)
                     TextField("Tags", text: $form.tags, prompt: Text("Separate with commas"))
                 }
+                fieldsSection
                 Section("Notes") {
                     TextEditor(text: $form.notes)
                         .font(.body)
@@ -131,21 +198,74 @@ struct EntryEditorView: View {
                     .keyboardShortcut(.cancelAction)
                 Button(form.isNew ? "Add Entry" : "Done") {
                     model.commit(form)
-                    form.password = ""
+                    form.clearSecrets()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(form.title.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(!form.canCommit)
             }
             .padding(16)
         }
-        .frame(width: 520, height: 520)
+        .frame(width: 560, height: 600)
         .navigationTitle(form.isNew ? "New Entry" : "Edit Entry")
         .onAppear { focusedField = .title }
-        .onDisappear { form.password = "" }
+        .onDisappear { form.clearSecrets() }
+    }
+
+    /// Custom fields (Decision 16): name, value, protect, remove.
+    private var fieldsSection: some View {
+        Section {
+            ForEach($form.fields) { $row in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        TextField("Name", text: $row.name, prompt: Text("Name"))
+                            .labelsHidden()
+                            .frame(width: 150)
+                            .accessibilityLabel("Field name")
+                        Group {
+                            if row.isProtected {
+                                SecureField("Value", text: $row.value)
+                            } else {
+                                TextField("Value", text: $row.value)
+                            }
+                        }
+                        .labelsHidden()
+                        .accessibilityLabel(row.trimmedName.isEmpty ? "Field value" : "\(row.trimmedName) value")
+                        Toggle(isOn: $row.isProtected) {
+                            Image(systemName: row.isProtected ? "lock.fill" : "lock.open")
+                        }
+                        .toggleStyle(.button)
+                        .buttonStyle(.borderless)
+                        .help(row.isProtected ? "Protected: hidden and encrypted in memory" : "Protect this field")
+                        .accessibilityLabel("Protected")
+                        Button {
+                            form.removeField(row.id)
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Remove this field")
+                        .accessibilityLabel("Remove field \(row.trimmedName)")
+                    }
+                    if let error = form.fieldError(row) {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            Button {
+                form.addField()
+            } label: {
+                Label("Add Field", systemImage: "plus")
+            }
+            .buttonStyle(.borderless)
+        } header: {
+            Text("Fields")
+        }
     }
 
     private func close() {
-        form.password = ""
+        form.clearSecrets()
         model.editingEntry = nil
     }
 }
