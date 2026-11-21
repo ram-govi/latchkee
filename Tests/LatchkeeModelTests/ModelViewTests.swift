@@ -9,7 +9,7 @@ enum SyntheticVault {
     static let innerKey = [UInt8](repeating: 0x3C, count: 64)
 
     static func make(_ xml: String, binaries: [[UInt8]] = [], minorVersion: UInt16 = 1) throws -> Vault {
-        var stream = try InnerStream(cipher: .chaCha20, key: innerKey)
+        var stream = try InnerStream(cipher: .chaCha20, key: SecureBytes(copying: innerKey))
         var text = xml
         while let range = text.range(of: #"\{\{P:([^}]*)\}\}"#, options: .regularExpression) {
             var bytes = Array(text[range].dropFirst(4).dropLast(2).utf8)
@@ -21,7 +21,8 @@ enum SyntheticVault {
         for binary in binaries { innerBytes += [3] + Int32(binary.count + 1).littleEndianBytes + [0] + binary }
         innerBytes += [0] + Int32(0).littleEndianBytes
         let inner = try InnerHeader(parsing: innerBytes)
-        let root = try KDBX4XMLParser.parse(Array(text.utf8), from: 0, innerHeader: inner)
+        // Compacted as `KDBX4Reader` does, so History is packed in every model test.
+        let root = try KDBX4XMLParser.parse(Array(text.utf8), from: 0, innerHeader: inner).compacted()
         let header = try KDBX4Header(parsing: HeaderBytes.make(minor: minorVersion))
         return Vault(document: KDBX4Document(header: header, innerHeader: inner, root: root))
     }

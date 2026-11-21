@@ -19,6 +19,7 @@ enum CipherEngine {
         case .chaCha20:
             var bytes = ciphertext
             var stream = ChaCha20(key: key, nonce: iv)
+            defer { stream.wipe() }
             try stream.apply(&bytes)
             return bytes
         }
@@ -33,6 +34,7 @@ enum CipherEngine {
         case .chaCha20:
             var bytes = plaintext
             var stream = ChaCha20(key: key, nonce: iv)
+            defer { stream.wipe() }
             try stream.apply(&bytes)
             return bytes
         }

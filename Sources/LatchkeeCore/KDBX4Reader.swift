@@ -46,7 +46,14 @@ public enum KDBX4Reader {
         defer { wipe(&payload) }
 
         let inner = try InnerHeader(parsing: payload)
-        let root = try KDBX4XMLParser.parse(payload, from: inner.xmlOffset, innerHeader: inner)
+        // XMLParser autoreleases a string per callback; drain them before the
+        // tree is copied, so the copy lands on pages free of parse leftovers.
+        let parsed = autoreleasepool {
+            Result { () throws(KDBXError) in
+                try KDBX4XMLParser.parse(payload, from: inner.xmlOffset, innerHeader: inner)
+            }
+        }
+        let root = try parsed.get().compacted()
         return KDBX4Document(header: header, innerHeader: inner, root: root)
     }
 

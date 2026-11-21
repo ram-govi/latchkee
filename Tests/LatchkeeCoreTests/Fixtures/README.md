@@ -14,6 +14,11 @@ data only; never put real secrets here.
 | `keyfile-hex64.key` | 32 random bytes as 64 hex characters | Decoded from hex. |
 | `keyfile-arbitrary.bin` | `head -c 100 /dev/urandom` | Any other file (SHA-256 of contents). |
 
+Every fixture is listed in `FixtureCatalog.swift` with its key and expected result;
+a fixture that is not here yet is skipped, not failed. When adding one, move its row
+to "Present" and record the flags byte of each attachment (bit 0 = protected), read
+with `FixtureCatalog.attachmentFlags(_:)`.
+
 `keepassxc-cli` 2.8.0 always creates KDBX 3.1 with AES-KDF and has no option to pick
 the format or KDF, so KDBX 4 fixtures must be made in the KeePassXC app.
 
@@ -23,7 +28,7 @@ Use the keyfiles above so `CompositeKeyTests` can cover every keyfile kind.
 
 | File | Client | Settings |
 |---|---|---|
-| `kxc-argon2d-aes-entries.kdbx` | KeePassXC app | KDBX 4, Argon2d, AES-256, password `test`, decryption time ≈100 ms; the two entries from the KDBX 3.1 fixture; one attachment; one custom icon; edit an entry once so it has History. |
+| `kxc-argon2d-aes-entries.kdbx` | KeePassXC app | KDBX 4, Argon2d, AES-256, password `test`, decryption time ≈100 ms. The two entries from the KDBX 3.1 fixture, in two groups; edit one entry once so it has History; a protected custom field "Recovery code"; `server.crt` attached to one entry; one file attached to both entries; a file attached and then removed, so that only History refers to it; one custom icon. **Phase 4 step 4 (attachments) cannot start until this file exists.** |
 | `kxc-argon2id-chacha20.kdbx` | KeePassXC app | KDBX 4, Argon2id, ChaCha20, password `test`. |
 | `kxc-aeskdf-kdbx4.kdbx` | KeePassXC app | KDBX 4 with AES-KDF (choose KDBX 4 format explicitly). |
 | `kxc-keyfile-xml.kdbx` | KeePassXC app | KDBX 4, password `test` + `keyfile-xml.keyx`. |
@@ -32,6 +37,11 @@ Use the keyfiles above so `CompositeKeyTests` can cover every keyfile kind.
 | `kxc-keyfile-arbitrary.kdbx` | KeePassXC app | KDBX 4, password `test` + `keyfile-arbitrary.bin`. |
 | `kxc-uncompressed.kdbx` | KeePassXC app | KDBX 4 with compression turned off. |
 | `kxc-twofish.kdbx` | KeePassXC app | KDBX 4, Twofish cipher (rejection test). |
+
+Made only with other clients; they stay here until the owner has those apps (Question 6):
+
+| File | Client | Settings |
+|---|---|---|
 | `kp2-aeskdf-aes.kdbx` | KeePass 2.x | Default settings, password `test`. |
 | `strongbox-argon2id.kdbx` | Strongbox | KDBX 4 default, password `test`. |
 | `keepassium-argon2id-chacha20.kdbx` | KeePassium | KDBX 4 default, password `test`. |

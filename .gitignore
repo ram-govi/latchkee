@@ -4,3 +4,7 @@ DerivedData/
 xcuserdata/
 .DS_Store
 *.kdbx.tmp-*
+
+# Logs written by scripts/ci-local.sh
+build.log
+app-build.log

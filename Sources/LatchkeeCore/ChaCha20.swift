@@ -2,7 +2,7 @@
 ///
 /// Used for the KDBX 4 payload (counter starts at 0) and, later, the inner
 /// protected-value stream, which consumes keystream across many calls; `apply`
-/// therefore keeps its position between calls.
+/// therefore keeps its position between calls. `wipe()` zeroes the key state.
 struct ChaCha20 {
     private var state: [UInt32]
     private var keystream = [UInt8](repeating: 0, count: 64)
@@ -31,9 +31,19 @@ struct ChaCha20 {
         }
     }
 
+    /// Zeroes the key state and the buffered keystream. The cipher cannot be used
+    /// afterwards.
+    mutating func wipe() {
+        for i in state.indices { state[i] = 0 }
+        for i in keystream.indices { keystream[i] = 0 }
+        used = 64
+        exhausted = true
+    }
+
     private mutating func refill() throws(KDBXError) {
         guard !exhausted else { throw .corruptPayload("ChaCha20 keystream exhausted") }
         var x = state
+        defer { for i in x.indices { x[i] = 0 } }
         @inline(__always) func quarter(_ a: Int, _ b: Int, _ c: Int, _ d: Int) {
             x[a] &+= x[b]; x[d] ^= x[a]; x[d] = x[d].rotatedLeft(16)
             x[c] &+= x[d]; x[b] ^= x[c]; x[b] = x[b].rotatedLeft(12)

@@ -320,6 +320,10 @@ final class VaultModel {
         state = .unlocked(vault)
         autoLock.start()
         refreshResults()
+        // Decrypting and parsing peak at several times the vault's size; hand
+        // the freed pages back now rather than whenever the system asks
+        // (design item 57).
+        malloc_zone_pressure_relief(nil, 0)
     }
 
     // MARK: Locking
