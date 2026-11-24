@@ -65,7 +65,8 @@ final class DatabaseManager {
 
     // MARK: - Registration
 
-    /// Registers a newly opened database. Returns its info.
+    /// Registers a newly opened database without changing `activeDatabaseID`
+    /// (callers should switch via `VaultModel.switchToDatabase(_:)`).
     @discardableResult
     func register(url: URL, name: String? = nil) -> DatabaseInfo {
         if let existing = databases.first(where: { $0.url == url }) {
@@ -75,7 +76,6 @@ final class DatabaseManager {
             if let index = databases.firstIndex(where: { $0.id == existing.id }) {
                 databases[index] = updated
             }
-            activeDatabaseID = existing.id
             save()
             return updated
         }
@@ -86,9 +86,7 @@ final class DatabaseManager {
             lastOpened: .now
         )
         databases.append(info)
-        activeDatabaseID = info.id
         save()
-        saveActive()
         return info
     }
 
@@ -140,7 +138,10 @@ final class DatabaseManager {
     }
 
     private func saveActive() {
-        guard let id = activeDatabaseID else { return }
+        guard let id = activeDatabaseID else {
+            defaults.removeObject(forKey: activeDatabaseKey)
+            return
+        }
         if let data = try? JSONEncoder().encode(id) {
             defaults.set(data, forKey: activeDatabaseKey)
         }

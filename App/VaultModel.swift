@@ -232,6 +232,10 @@ final class VaultModel {
         databaseManager.setActive(id)
 
         // 3. Restore or initialize session for target database
+        restoreOrOpenSession(for: id)
+    }
+
+    private func restoreOrOpenSession(for id: UUID) {
         if let existing = sessions[id] {
             restoreSession(existing)
         } else {
@@ -272,7 +276,7 @@ final class VaultModel {
 
             if wasActive {
                 if let next = databaseManager.activeDatabaseID {
-                    switchToDatabase(next)
+                    restoreOrOpenSession(for: next)
                 } else {
                     lock()
                     state = .noDatabase
