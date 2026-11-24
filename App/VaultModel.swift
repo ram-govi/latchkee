@@ -24,6 +24,8 @@ final class VaultModel {
 
     private(set) var state: State = .noDatabase
     private(set) var databaseURL: URL?
+    /// Manages the user's registered databases and the active one.
+    let databaseManager: DatabaseManager
     /// Stable ID from `BookmarkManager`; nil if the bookmark couldn't be created.
     private(set) var databaseID: UUID?
     private(set) var errorMessage: String?
@@ -90,6 +92,8 @@ final class VaultModel {
     var editingGroup: GroupForm?
     /// A permanent delete or Empty Recycle Bin waiting for confirmation.
     var pendingGroupDeletion: GroupDeletion?
+    /// When true, shows the database switcher sheet.
+    var showingDatabaseSwitcher = false
     /// The item being dragged, so drop targets can tell whether they accept it.
     /// Replaced when the next drag starts and cleared by every drop.
     var draggingItem: VaultItemRef?
@@ -100,6 +104,9 @@ final class VaultModel {
     private var entryIDsByGroup: [UUID: Set<UUID>] = [:]
     private var unlockTask: Task<Void, Never>?
     private var searchTask: Task<Void, Never>?
+    /// In-memory sessions for all open/registered databases, keeping unlocked vaults,
+    /// keys, and edit state preserved when switching tabs.
+    private var sessions: [UUID: DatabaseSession] = [:]
 
     var isUnlocked: Bool {
         if case .unlocked = state { true } else { false }
@@ -109,18 +116,26 @@ final class VaultModel {
         if case .unlocked(let vault) = state { vault } else { nil }
     }
 
-    init() {
+    var totalEntryCount: Int {
+        guard let rootID = vault?.rootGroup?.id else { return 0 }
+        return entryIDsByGroup[rootID]?.count ?? 0
+    }
+
+    func entryCount(for groupID: UUID?) -> Int {
+        guard let groupID else { return totalEntryCount }
+        return entryIDsByGroup[groupID]?.count ?? 0
+    }
+
+    init(databaseManager: DatabaseManager = DatabaseManager()) {
+        self.databaseManager = databaseManager
         reopenLastDatabase()
     }
 
     // MARK: Choosing and unlocking
 
-    /// Asks to save unsaved edits first, then shows the open panel.
+    /// Shows the open panel to add or open a database.
     func chooseDatabase() {
-        Task {
-            guard await resolveUnsavedChanges() else { return }
-            showOpenPanel()
-        }
+        showOpenPanel()
     }
 
     private func showOpenPanel() {
@@ -129,20 +144,22 @@ final class VaultModel {
         panel.allowsMultipleSelection = false
         panel.message = "Choose a KeePass database"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        lock()
+
+        // Stash current database session before switching
+        if let currentID = databaseManager.activeDatabaseID {
+            saveCurrentStateToSession(currentID)
+        }
+
         errorMessage = nil
         let folderURL = url.isOnLocalVolume ? nil : Self.chooseFolderGrant(for: url)
         do {
             let record = try bookmarks.remember(fileURL: url, folderURL: folderURL)
             bookmarks.lastDatabaseID = record.id
-            open(record.id)
+            let info = databaseManager.register(url: url)
+            switchToDatabase(info.id)
         } catch {
-            // Without a bookmark the panel's grant still covers this session;
-            // the database just won't reopen on the next launch.
-            scopedDatabase = nil
-            databaseID = nil
-            databaseURL = url
-            state = .locked
+            let info = databaseManager.register(url: url)
+            switchToDatabase(info.id)
         }
     }
 
@@ -163,15 +180,192 @@ final class VaultModel {
         return chosen
     }
 
-    /// Reopens the database used last, ready to unlock (Phase 2, design item 35).
+    /// Reopens the last used database, ready to unlock (Phase 2, design item 35).
     func reopenLastDatabase() {
-        guard let id = bookmarks.lastDatabaseID else { return }
-        open(id)
+        if let active = databaseManager.activeDatabase, let url = active.url {
+            databaseURL = url
+            let session = sessions[active.id] ?? DatabaseSession(id: active.id, databaseURL: url)
+            sessions[active.id] = session
+            if let bookmarkID = bookmarks.id(for: url) {
+                databaseID = bookmarkID
+                session.databaseID = bookmarkID
+                open(bookmarkID)
+                session.state = state
+                session.scopedDatabase = scopedDatabase
+                session.databaseURL = databaseURL
+            } else {
+                state = .locked
+                session.state = .locked
+            }
+        }
+    }
+
+    /// Checks whether the specified database is currently unlocked in memory.
+    func isDatabaseUnlocked(_ id: UUID) -> Bool {
+        if id == databaseManager.activeDatabaseID {
+            return isUnlocked
+        }
+        return sessions[id]?.isUnlocked ?? false
+    }
+
+    /// Checks whether the specified database has unsaved edits in memory.
+    func hasUnsavedChanges(for id: UUID) -> Bool {
+        if id == databaseManager.activeDatabaseID {
+            return hasUnsavedChanges
+        }
+        return sessions[id]?.hasUnsavedChanges ?? false
+    }
+
+    /// Switches the active vault to another registered database. Preserves the
+    /// current database session in memory (decrypted vault, key, edits, selection)
+    /// so switching back does not require re-entering the password.
+    func switchToDatabase(_ id: UUID) {
+        guard databaseManager.databases.contains(where: { $0.id == id }) else { return }
+        guard id != databaseManager.activeDatabaseID else { return }
+
+        // 1. Stash active session state
+        if let currentActiveID = databaseManager.activeDatabaseID {
+            saveCurrentStateToSession(currentActiveID)
+        }
+
+        // 2. Set active in manager
+        databaseManager.setActive(id)
+
+        // 3. Restore or initialize session for target database
+        if let existing = sessions[id] {
+            restoreSession(existing)
+        } else {
+            let session = DatabaseSession(id: id)
+            sessions[id] = session
+            if let active = databaseManager.activeDatabase, let url = active.url {
+                session.databaseURL = url
+                if let bookmarkID = bookmarks.id(for: url) {
+                    session.databaseID = bookmarkID
+                    openSession(session, bookmarkID: bookmarkID)
+                } else {
+                    session.state = .locked
+                }
+            }
+            restoreSession(session)
+        }
+    }
+
+    /// Closes a database from the open session list. Prompts to save unsaved edits first.
+    func closeDatabase(_ id: UUID) {
+        Task {
+            if id == databaseManager.activeDatabaseID {
+                guard await resolveUnsavedChanges() else { return }
+            } else if let session = sessions[id], session.hasUnsavedChanges {
+                switchToDatabase(id)
+                guard await resolveUnsavedChanges() else { return }
+            }
+
+            if let session = sessions.removeValue(forKey: id) {
+                session.monitor?.stop()
+                if let index = session.index {
+                    Task { await index.clear() }
+                }
+            }
+
+            let wasActive = (id == databaseManager.activeDatabaseID)
+            databaseManager.remove(id)
+
+            if wasActive {
+                if let next = databaseManager.activeDatabaseID {
+                    switchToDatabase(next)
+                } else {
+                    lock()
+                    state = .noDatabase
+                    databaseID = nil
+                    databaseURL = nil
+                }
+            }
+        }
     }
 
     /// Tries the remembered database again, for example after mounting its volume.
     func retryUnavailable() {
         reopenLastDatabase()
+    }
+
+    private func openSession(_ session: DatabaseSession, bookmarkID: UUID) {
+        do {
+            let scoped = try bookmarks.resolve(bookmarkID)
+            session.scopedDatabase = scoped
+            session.databaseID = bookmarkID
+            session.databaseURL = scoped.url
+            session.state = .locked
+        } catch .unavailable(let path) {
+            session.scopedDatabase = nil
+            session.databaseID = bookmarkID
+            session.databaseURL = URL(fileURLWithPath: path)
+            session.state = .unavailable(path: path)
+        } catch {
+            bookmarks.forget(bookmarkID)
+            session.scopedDatabase = nil
+            session.databaseID = nil
+            session.databaseURL = nil
+            session.state = .noDatabase
+        }
+    }
+
+    private func saveCurrentStateToSession(_ id: UUID) {
+        let session = sessions[id] ?? DatabaseSession(id: id)
+        session.databaseID = databaseID
+        session.databaseURL = databaseURL
+        session.state = state
+        session.scopedDatabase = scopedDatabase
+        session.key = key
+        session.fingerprint = fingerprint
+        session.monitor = monitor
+        session.hasExternalChange = hasExternalChange
+        session.showsConflictSheet = showsConflictSheet
+        session.hasUnsavedChanges = hasUnsavedChanges
+        session.editor = editor
+        session.savedDocument = savedDocument
+        session.index = index
+        session.entryIDsByGroup = entryIDsByGroup
+        session.groups = groups
+        session.results = results
+        session.selectedGroupID = selectedGroupID
+        session.selectedEntryID = selectedEntryID
+        session.searchText = searchText
+        session.searchScope = searchScope
+        session.editingEntry = editingEntry
+        session.editingGroup = editingGroup
+        session.pendingGroupDeletion = pendingGroupDeletion
+        session.errorMessage = errorMessage
+        sessions[id] = session
+    }
+
+    private func restoreSession(_ session: DatabaseSession) {
+        databaseID = session.databaseID
+        databaseURL = session.databaseURL
+        state = session.state
+        scopedDatabase = session.scopedDatabase
+        key = session.key
+        fingerprint = session.fingerprint
+        monitor = session.monitor
+        hasExternalChange = session.hasExternalChange
+        showsConflictSheet = session.showsConflictSheet
+        hasUnsavedChanges = session.hasUnsavedChanges
+        editor = session.editor
+        savedDocument = session.savedDocument
+        index = session.index
+        entryIDsByGroup = session.entryIDsByGroup
+        groups = session.groups
+        results = session.results
+        selectedGroupID = session.selectedGroupID
+        selectedEntryID = session.selectedEntryID
+        searchText = session.searchText
+        searchScope = session.searchScope
+        editingEntry = session.editingEntry
+        editingGroup = session.editingGroup
+        pendingGroupDeletion = session.pendingGroupDeletion
+        errorMessage = session.errorMessage
+        if case .unlocked = session.state {
+            autoLock.start()
+        }
     }
 
     private func open(_ id: UUID) {
@@ -310,6 +504,9 @@ final class VaultModel {
         editor = TreeEditor(document: vault.document)
         hasUnsavedChanges = false
         await rebuild(vault, keepingSelection: keepingSelection)
+        if let activeID = databaseManager.activeDatabaseID {
+            saveCurrentStateToSession(activeID)
+        }
     }
 
     /// Rebuilds the lists and search index for `vault`.
@@ -344,6 +541,27 @@ final class VaultModel {
 
     /// Drops the vault, the search index, and all derived lists (CUJ 4, Phase 1 part).
     func lock() {
+        if let activeID = databaseManager.activeDatabaseID, let session = sessions[activeID] {
+            session.state = .locked
+            session.key = nil
+            session.fingerprint = nil
+            session.editor = nil
+            session.savedDocument = nil
+            session.groups = []
+            session.results = []
+            session.entryIDsByGroup = [:]
+            session.selectedEntryID = nil
+            session.selectedGroupID = nil
+            session.searchText = ""
+            session.searchScope = .allEntries
+            session.hasExternalChange = false
+            session.showsConflictSheet = false
+            session.hasUnsavedChanges = false
+            session.monitor?.stop()
+            session.monitor = nil
+            if let idx = session.index { Task { await idx.clear() } }
+            session.index = nil
+        }
         autoLock.stop()
         pasteboard.clearIfOurs()
         unlockTask?.cancel()
@@ -820,11 +1038,37 @@ final class VaultModel {
         }
     }
 
+    /// Locks all open database sessions in memory.
+    func lockAll() {
+        for (_, session) in sessions {
+            session.state = .locked
+            session.key = nil
+            session.fingerprint = nil
+            session.editor = nil
+            session.savedDocument = nil
+            session.groups = []
+            session.results = []
+            session.entryIDsByGroup = [:]
+            session.selectedEntryID = nil
+            session.selectedGroupID = nil
+            session.searchText = ""
+            session.searchScope = .allEntries
+            session.hasExternalChange = false
+            session.showsConflictSheet = false
+            session.hasUnsavedChanges = false
+            session.monitor?.stop()
+            session.monitor = nil
+            if let idx = session.index { Task { await idx.clear() } }
+            session.index = nil
+        }
+        lock()
+    }
+
     /// Auto-lock can't ask, so it saves first. If that fails (for example the
     /// file changed on disk), the edits go to a recovery copy, so nothing is lost
-    /// and nothing is overwritten, and then it locks.
+    /// and nothing is overwritten, and then it locks all databases.
     private func autoLockFired() {
-        guard isUnlocked else { return lock() }
+        guard isUnlocked else { return lockAll() }
         // Commit an open form only when Done would be enabled; one with errors
         // is discarded rather than saved half-valid.
         if let form = editingEntry {
@@ -834,14 +1078,14 @@ final class VaultModel {
             if form.canCommit { commitGroup(form) } else { editingGroup = nil }
         }
         pendingGroupDeletion = nil
-        guard hasUnsavedChanges, let editor else { return lock() }
+        guard hasUnsavedChanges, let editor else { return lockAll() }
         Task {
             if await saveChanges(quietly: true) {
-                lock()
+                lockAll()
                 return
             }
             let message = await writeRecoveryCopy(editor.document)
-            lock()
+            lockAll()
             errorMessage = message
         }
     }
@@ -1034,5 +1278,60 @@ struct GroupItem: Identifiable, Hashable {
         }
         if let root = vault.rootGroup { walk(root) }
         return map
+    }
+}
+
+/// In-memory session for a registered KeePass database.
+///
+/// Keeps decrypted vault, key, editor, search index, and selection preserved so
+/// users can switch between multiple open databases without entering the master
+/// password each time.
+final class DatabaseSession {
+    let id: UUID
+    var databaseID: UUID?
+    var databaseURL: URL?
+    var state: VaultModel.State
+    var scopedDatabase: ScopedDatabaseURL?
+    var key: CompositeKey?
+    var fingerprint: FileFingerprint?
+    var monitor: FileChangeMonitor?
+    var hasExternalChange: Bool = false
+    var showsConflictSheet: Bool = false
+    var hasUnsavedChanges: Bool = false
+    var editor: TreeEditor?
+    var savedDocument: KDBX4Document?
+    var index: SearchIndex?
+    var entryIDsByGroup: [UUID: Set<UUID>] = [:]
+    var groups: [GroupItem] = []
+    var results: [EntryReference] = []
+    var selectedGroupID: UUID?
+    var selectedEntryID: UUID?
+    var searchText: String = ""
+    var searchScope: VaultModel.SearchScope = .allEntries
+    var editingEntry: EntryForm?
+    var editingGroup: GroupForm?
+    var pendingGroupDeletion: GroupDeletion?
+    var errorMessage: String?
+
+    init(
+        id: UUID,
+        databaseID: UUID? = nil,
+        databaseURL: URL? = nil,
+        state: VaultModel.State = .locked
+    ) {
+        self.id = id
+        self.databaseID = databaseID
+        self.databaseURL = databaseURL
+        self.state = state
+    }
+
+    var isUnlocked: Bool {
+        if case .unlocked = state { return true }
+        return false
+    }
+
+    var vault: Vault? {
+        if case .unlocked(let v) = state { return v }
+        return nil
     }
 }

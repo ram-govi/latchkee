@@ -46,4 +46,35 @@ enum KeePassIcon {
         let name = symbols[iconID]
         return NSImage(systemSymbolName: name, accessibilityDescription: nil) == nil ? fallback : name
     }
+
+    /// Semantic accent color for a KeePass standard icon ID.
+    static func color(for iconID: Int?, default fallback: Color = .accentColor) -> Color {
+        guard let iconID else { return fallback }
+        switch iconID {
+        case 0, 13, 51, 52, 58:
+            return .orange          // Keys, locks, credentials
+        case 1, 5, 8, 12, 19:
+            return .blue            // Web, chat, network, mail
+        case 37, 53, 66:
+            return .green           // Finance, banknote, checkmark
+        case 3, 18, 26, 27, 29, 30, 35, 38, 42, 64, 68:
+            return .indigo          // Servers, terminal, hardware, devices
+        case 7, 10, 21, 22, 28, 44, 54, 56, 57, 65:
+            return .teal            // Notes, documents, books, lists
+        case 2, 24, 43, 45:
+            return .red             // Warnings, trash, errors
+        case 14, 16, 41, 61, 67:
+            return .yellow          // Stars, flags, seals, lightning
+        case 6, 11, 17, 33, 55, 62:
+            return .pink            // Media, photos, puzzle, pawprint
+        case 4, 25, 36, 47, 48, 49, 50, 60:
+            return .cyan            // Folders, archives, home
+        case 63:
+            return .mint            // Leaf / eco
+        case 15, 20, 23, 31, 32, 34, 39, 40, 46, 59:
+            return .purple          // Tools, settings, utilities
+        default:
+            return fallback
+        }
+    }
 }

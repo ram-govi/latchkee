@@ -83,6 +83,12 @@ public final class BookmarkManager: @unchecked Sendable {
         records.first { $0.id == id }
     }
 
+    /// Returns the stable database ID for a remembered file URL, if any.
+    public func id(for url: URL) -> UUID? {
+        let canonical = url.canonicalFileURL.path
+        return records.first { $0.path == canonical }?.id
+    }
+
     /// Remembers a database the user just chose. Choosing the same path again keeps
     /// its ID and replaces the bookmark.
     ///

@@ -4,11 +4,14 @@ import SwiftUI
 @main
 struct LatchkeeApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    @State private var databaseManager: DatabaseManager
     @State private var model: VaultModel
     @State private var commandBar: CommandBarController
 
     init() {
-        let model = VaultModel()
+        let databaseManager = DatabaseManager()
+        _databaseManager = State(initialValue: databaseManager)
+        let model = VaultModel(databaseManager: databaseManager)
         _model = State(initialValue: model)
         _commandBar = State(initialValue: CommandBarController(model: model))
     }
@@ -17,13 +20,15 @@ struct LatchkeeApp: App {
         Window("Latchkee", id: "main") {
             RootView()
                 .environment(model)
-                .frame(minWidth: 760, minHeight: 460)
+                .environment(databaseManager)
+                .frame(minWidth: 820, minHeight: 500)
                 .modifier(MainWindowOpener(commandBar: commandBar))
                 .onAppear { appDelegate.model = model }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     model.pasteboard.clearIfOurs()
                 }
         }
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("New Entry") { model.beginNewEntry() }
@@ -34,6 +39,11 @@ struct LatchkeeApp: App {
                     .disabled(!model.canAddGroup)
                 Button("Open Database…") { model.chooseDatabase() }
                     .keyboardShortcut("o")
+                if databaseManager.hasMultiple {
+                    Divider()
+                    Button("Switch Database…") { model.showingDatabaseSwitcher = true }
+                        .keyboardShortcut("o", modifiers: [.command, .shift])
+                }
             }
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { Task { await model.saveChanges() } }

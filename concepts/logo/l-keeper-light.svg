@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F2F7F3"/>
+      <stop offset="1" stop-color="#CFE0D6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.24" cy="0.16" r="0.8">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ink" x1="0.1" y1="0" x2="0.5" y2="1">
+      <stop offset="0" stop-color="#1C332B"/>
+      <stop offset="1" stop-color="#0E1E19"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="1" y2="0.6">
+      <stop offset="0" stop-color="#B98E1E"/>
+      <stop offset="0.35" stop-color="#E8C766"/>
+      <stop offset="0.7" stop-color="#D4AC3A"/>
+      <stop offset="1" stop-color="#A97E16"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="16" stdDeviation="20" flood-color="#0E1E19" flood-opacity="0.22"/>
+    </filter>
+    <path id="lPath" d="M324 290 H380 A32 32 0 0 1 412 322 V578 A32 32 0 0 0 444 610 H640 A32 32 0 0 1 672 642 V698 A32 32 0 0 1 640 730 H324 A32 32 0 0 1 292 698 V322 A32 32 0 0 1 324 290 Z"/>
+    <mask id="lMask">
+      <use href="#lPath" fill="#FFFFFF"/>
+      <circle cx="352" cy="400" r="44" fill="#000000"/>
+      <path d="M332 438 H372 L366 540 H338 Z" fill="#000000"/>
+    </mask>
+    <mask id="boltMask">
+      <path d="M512 610 H672 A60 60 0 0 1 672 730 H512 Z" fill="#FFFFFF"/>
+      <rect x="702" y="610" width="12" height="30" rx="6" fill="#000000"/>
+    </mask>
+  </defs>
+
+  <rect width="1024" height="1024" rx="185" fill="url(#bg)"/>
+  <rect width="1024" height="1024" rx="185" fill="url(#glow)"/>
+
+  <g filter="url(#shadow)">
+    <use href="#lPath" fill="url(#ink)" mask="url(#lMask)"/>
+    <path d="M512 610 H672 A60 60 0 0 1 672 730 H512 Z" fill="url(#brass)" mask="url(#boltMask)"/>
+    <rect x="522" y="620" width="168" height="7" rx="3.5" fill="#FFFFFF" opacity="0.45"/>
+    <rect x="514" y="618" width="3" height="104" rx="1.5" fill="#FFFFFF" opacity="0.35"/>
+  </g>
+
+  <rect x="5" y="5" width="1014" height="1014" rx="180" fill="none" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="10"/>
+</svg>

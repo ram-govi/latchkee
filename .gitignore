@@ -11,3 +11,4 @@ app-build.log
 
 # Output of scripts/release.sh
 build/
+scripts/build_number.txt

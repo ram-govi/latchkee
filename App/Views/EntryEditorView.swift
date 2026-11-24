@@ -227,11 +227,13 @@ struct EntryEditorView: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { close() }
                     .keyboardShortcut(.cancelAction)
+                    .secondaryGlassButton()
                 Button(form.isNew ? "Add Entry" : "Done") {
                     model.commit(form)
                     form.clearSecrets()
                 }
                 .keyboardShortcut(.defaultAction)
+                .prominentGlassButton()
                 .disabled(!form.canCommit)
             }
             .padding(16)

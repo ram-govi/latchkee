@@ -16,10 +16,7 @@ struct UnlockView: View {
 
     var body: some View {
         ZStack {
-            // Content layer: a quiet wash of the brand colour for the glass to pick up.
-            LinearGradient(colors: [Color.accentColor.opacity(0.28), Color.accentColor.opacity(0.04)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
+            AmbientVaultBackdrop()
 
             VStack(spacing: 20) {
                 VStack(spacing: 8) {
@@ -69,6 +66,7 @@ struct UnlockView: View {
 
                 HStack {
                     Button("Open Another Database…") { model.chooseDatabase() }
+                        .secondaryGlassButton()
                         .disabled(isUnlocking)
                     Spacer()
                     if isUnlocking {
@@ -76,6 +74,7 @@ struct UnlockView: View {
                         Text("Unlocking…").foregroundStyle(.secondary)
                         Button("Cancel") { model.cancelUnlock() }
                             .keyboardShortcut(.cancelAction)
+                            .secondaryGlassButton()
                     } else {
                         if model.isTouchIDEnrolled {
                             Button {
@@ -84,6 +83,7 @@ struct UnlockView: View {
                                 Label("Touch ID", systemImage: "touchid")
                             }
                             .controlSize(.large)
+                            .secondaryGlassButton()
                             .help("Unlock with Touch ID")
                         }
                         Button("Unlock", action: unlock)
@@ -97,7 +97,7 @@ struct UnlockView: View {
             }
             .padding(.vertical, 28)
             .frame(maxWidth: 480)
-            .glassPanel(cornerRadius: 28)
+            .floatingGlassPanel(cornerRadius: 28)
             .padding(32)
         }
         .onAppear {
@@ -119,29 +119,5 @@ struct UnlockView: View {
                      enrollTouchID: enrollTouchID && model.canEnrollTouchID)
         // The model has hashed what it needs; don't keep the text in view state.
         password = ""
-    }
-}
-
-private extension View {
-    /// Liquid Glass on macOS 26 and later; the regular material before that.
-    /// Used once, for the floating unlock panel (functional layer, not content).
-    @ViewBuilder
-    func glassPanel(cornerRadius: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(macOS 26, *) {
-            glassEffect(.regular, in: shape)
-        } else {
-            background(.regularMaterial, in: shape)
-        }
-    }
-
-    /// The window's one prominent action.
-    @ViewBuilder
-    func prominentGlassButton() -> some View {
-        if #available(macOS 26, *) {
-            buttonStyle(.glassProminent)
-        } else {
-            buttonStyle(.borderedProminent)
-        }
     }
 }

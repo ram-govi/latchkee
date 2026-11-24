@@ -87,6 +87,7 @@ struct CommandBarView: View {
         HStack(spacing: 12) {
             Image(systemName: KeePassIcon.symbol(for: entry.iconID, default: KeePassIcon.entryDefault))
                 .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(selected ? .white : KeePassIcon.color(for: entry.iconID))
                 .frame(width: 22)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {

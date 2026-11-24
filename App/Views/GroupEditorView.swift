@@ -96,8 +96,9 @@ struct GroupEditorView: View {
                                 form.iconID = iconID
                             } label: {
                                 Image(systemName: KeePassIcon.symbol(for: iconID, default: KeePassIcon.groupDefault))
+                                    .foregroundStyle(KeePassIcon.color(for: iconID))
                                     .frame(width: 28, height: 28)
-                                    .background(form.iconID == iconID ? Color.accentColor.opacity(0.25) : .clear,
+                                    .background(form.iconID == iconID ? KeePassIcon.color(for: iconID).opacity(0.22) : .clear,
                                                 in: RoundedRectangle(cornerRadius: 6))
                             }
                             .buttonStyle(.plain)
@@ -114,8 +115,10 @@ struct GroupEditorView: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { model.editingGroup = nil }
                     .keyboardShortcut(.cancelAction)
+                    .secondaryGlassButton()
                 Button(form.isNew ? "Add Group" : "Done") { model.commitGroup(form) }
                     .keyboardShortcut(.defaultAction)
+                    .prominentGlassButton()
                     .disabled(!form.canCommit)
             }
             .padding(16)
