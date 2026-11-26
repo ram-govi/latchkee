@@ -50,7 +50,7 @@ struct SettingsView: View {
                 Text("Touch ID")
             }
             Section {
-                Text("Copied passwords are cleared after 30 seconds, when Latchkee locks, and when it quits — unless you've copied something else since.")
+                Text("Copied passwords are cleared after 15 seconds, when Latchkee locks, and when it quits — unless you've copied something else since.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } header: {

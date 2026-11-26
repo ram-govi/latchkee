@@ -34,6 +34,9 @@ final class VaultModel {
     private(set) var groups: [GroupItem] = []
     private(set) var results: [EntryReference] = []
     var selectedGroupID: UUID? { didSet { refreshResults() } }
+    var showsBookmarksOnly = false { didSet { refreshResults() } }
+    private(set) var bookmarkedEntries: [UUID: BookmarkColor] = [:]
+    private(set) var bookmarkedGroups: [UUID: BookmarkColor] = [:]
     var selectedEntryID: UUID?
     var searchText = "" { didSet { refreshResults() } }
     /// Where a search looks. Searching covers every entry unless the user narrows
@@ -124,6 +127,97 @@ final class VaultModel {
     func entryCount(for groupID: UUID?) -> Int {
         guard let groupID else { return totalEntryCount }
         return entryIDsByGroup[groupID]?.count ?? 0
+    }
+
+    var bookmarkedEntryCount: Int {
+        guard let rootID = vault?.rootGroup?.id,
+              let allIDs = entryIDsByGroup[rootID] else { return 0 }
+        return bookmarkedEntries.keys.filter { allIDs.contains($0) }.count
+    }
+
+    func selectAllEntries() {
+        showsBookmarksOnly = false
+        selectedGroupID = nil
+    }
+
+    func selectBookmarks() {
+        selectedGroupID = nil
+        showsBookmarksOnly = true
+    }
+
+    func selectGroup(_ id: UUID) {
+        showsBookmarksOnly = false
+        selectedGroupID = id
+    }
+
+    func isBookmarked(_ id: UUID) -> Bool {
+        bookmarkedEntries[id] != nil
+    }
+
+    func bookmarkColor(for id: UUID) -> BookmarkColor? {
+        bookmarkedEntries[id]
+    }
+
+    func toggleBookmark(_ id: UUID) {
+        if bookmarkedEntries[id] != nil {
+            setBookmark(id, color: nil)
+        } else {
+            setBookmark(id, color: .amber)
+        }
+    }
+
+    func setBookmark(_ id: UUID, color: BookmarkColor?) {
+        if let color {
+            bookmarkedEntries[id] = color
+        } else {
+            bookmarkedEntries.removeValue(forKey: id)
+        }
+        EntryBookmarkStore.save(bookmarkedEntries, for: databaseID)
+        if showsBookmarksOnly {
+            refreshResults()
+        }
+    }
+
+    var bookmarkedGroupItems: [GroupItem] {
+        guard !bookmarkedGroups.isEmpty else { return [] }
+        var result: [GroupItem] = []
+        func collect(_ items: [GroupItem]) {
+            for item in items {
+                if bookmarkedGroups[item.id] != nil {
+                    result.append(item)
+                }
+                if let children = item.children {
+                    collect(children)
+                }
+            }
+        }
+        collect(groups)
+        return result
+    }
+
+    func isGroupBookmarked(_ id: UUID) -> Bool {
+        bookmarkedGroups[id] != nil
+    }
+
+    func groupBookmarkColor(for id: UUID) -> BookmarkColor? {
+        bookmarkedGroups[id]
+    }
+
+    func toggleGroupBookmark(_ id: UUID) {
+        if bookmarkedGroups[id] != nil {
+            setGroupBookmark(id, color: nil)
+        } else {
+            setGroupBookmark(id, color: .amber)
+        }
+    }
+
+    func setGroupBookmark(_ id: UUID, color: BookmarkColor?) {
+        if let color {
+            bookmarkedGroups[id] = color
+        } else {
+            bookmarkedGroups.removeValue(forKey: id)
+        }
+        EntryBookmarkStore.saveGroups(bookmarkedGroups, for: databaseID)
     }
 
     init(databaseManager: DatabaseManager = DatabaseManager()) {
@@ -332,6 +426,9 @@ final class VaultModel {
         session.groups = groups
         session.results = results
         session.selectedGroupID = selectedGroupID
+        session.showsBookmarksOnly = showsBookmarksOnly
+        session.bookmarkedEntries = bookmarkedEntries
+        session.bookmarkedGroups = bookmarkedGroups
         session.selectedEntryID = selectedEntryID
         session.searchText = searchText
         session.searchScope = searchScope
@@ -360,6 +457,9 @@ final class VaultModel {
         groups = session.groups
         results = session.results
         selectedGroupID = session.selectedGroupID
+        showsBookmarksOnly = session.showsBookmarksOnly
+        bookmarkedEntries = session.bookmarkedEntries
+        bookmarkedGroups = session.bookmarkedGroups
         selectedEntryID = session.selectedEntryID
         searchText = session.searchText
         searchScope = session.searchScope
@@ -521,10 +621,13 @@ final class VaultModel {
         groups = GroupItem.tree(from: vault)
         entryIDsByGroup = GroupItem.entryIDsByGroup(vault)
         if !keepingSelection {
+            showsBookmarksOnly = false
             selectedGroupID = nil
             selectedEntryID = nil
             searchText = ""
         }
+        bookmarkedEntries = EntryBookmarkStore.load(for: databaseID)
+        bookmarkedGroups = EntryBookmarkStore.loadGroups(for: databaseID)
         state = .unlocked(vault)
         autoLock.start()
         refreshResults()
@@ -556,6 +659,9 @@ final class VaultModel {
             session.entryIDsByGroup = [:]
             session.selectedEntryID = nil
             session.selectedGroupID = nil
+            session.showsBookmarksOnly = false
+            session.bookmarkedEntries = [:]
+            session.bookmarkedGroups = [:]
             session.searchText = ""
             session.searchScope = .allEntries
             session.hasExternalChange = false
@@ -590,6 +696,9 @@ final class VaultModel {
         entryIDsByGroup = [:]
         selectedEntryID = nil
         selectedGroupID = nil
+        showsBookmarksOnly = false
+        bookmarkedEntries = [:]
+        bookmarkedGroups = [:]
         searchText = ""
         searchScope = .allEntries
         if case .unavailable = state { return }
@@ -784,7 +893,7 @@ final class VaultModel {
     }
 
     /// Copy in the inspector's text view: concealed, current Mac only,
-    /// cleared after 30 seconds (Goal 5).
+    /// cleared after 15 seconds (Goal 5).
     func copyAttachmentText(_ content: InnerHeader.Binary.Content) {
         switch content {
         case .protected(let secret): pasteboard.copySecret(secret)
@@ -1055,6 +1164,9 @@ final class VaultModel {
             session.entryIDsByGroup = [:]
             session.selectedEntryID = nil
             session.selectedGroupID = nil
+            session.showsBookmarksOnly = false
+            session.bookmarkedEntries = [:]
+            session.bookmarkedGroups = [:]
             session.searchText = ""
             session.searchScope = .allEntries
             session.hasExternalChange = false
@@ -1201,7 +1313,7 @@ final class VaultModel {
         pasteboard.copyPlain(entry.userName)
     }
 
-    /// Copy Password (⇧⌘C): concealed, this Mac only, cleared after 30 seconds.
+    /// Copy Password (⇧⌘C): concealed, this Mac only, cleared after 15 seconds.
     func copyPassword() {
         guard let secret = selectedEntry?.password, secret.count > 0 else { return }
         pasteboard.copySecret(secret)
@@ -1231,7 +1343,13 @@ final class VaultModel {
         guard let index else { return }
         let query = searchText
         let filtersByGroup = searchText.isEmpty || searchScope == .selectedGroup
-        let allowed = filtersByGroup ? selectedGroupID.flatMap { entryIDsByGroup[$0] } : nil
+        let allowed: Set<UUID>? = if showsBookmarksOnly {
+            Set(bookmarkedEntries.keys)
+        } else if filtersByGroup {
+            selectedGroupID.flatMap { entryIDsByGroup[$0] }
+        } else {
+            nil
+        }
         searchTask?.cancel()
         searchTask = Task {
             let found = await index.search(query)
@@ -1309,6 +1427,9 @@ final class DatabaseSession {
     var groups: [GroupItem] = []
     var results: [EntryReference] = []
     var selectedGroupID: UUID?
+    var showsBookmarksOnly: Bool = false
+    var bookmarkedEntries: [UUID: BookmarkColor] = [:]
+    var bookmarkedGroups: [UUID: BookmarkColor] = [:]
     var selectedEntryID: UUID?
     var searchText: String = ""
     var searchScope: VaultModel.SearchScope = .allEntries

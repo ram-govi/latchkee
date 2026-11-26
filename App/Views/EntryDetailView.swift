@@ -5,10 +5,12 @@ import SwiftUI
 
 /// Read-only entry details. Secrets stay in `SecureBytes` and become a `String`
 /// only while "Reveal" is on (design item 40). Copies go through
-/// `PasteboardService`: secrets are concealed and cleared after 30 seconds.
+/// `PasteboardService`: secrets are concealed and cleared after 15 seconds.
 struct EntryDetailView: View {
     let entry: Entry
     @Environment(VaultModel.self) private var model
+    @State private var copiedHeaderPassword = false
+    @State private var headerCopyResetTask: Task<Void, Never>?
 
     private var headerCard: some View {
         let iconColor = KeePassIcon.color(for: entry.iconID)
@@ -49,15 +51,54 @@ struct EntryDetailView: View {
                 if let password = entry.password, password.count > 0 {
                     Button {
                         model.pasteboard.copySecret(password)
-                    } label: {
-                        ViewThatFits(in: .horizontal) {
-                            Label("Copy Password", systemImage: "key.fill")
-                            Image(systemName: "key.fill")
+                        copiedHeaderPassword = true
+                        headerCopyResetTask?.cancel()
+                        headerCopyResetTask = Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            guard !Task.isCancelled else { return }
+                            copiedHeaderPassword = false
                         }
+                    } label: {
+                        let symbol = copiedHeaderPassword ? "checkmark" : "key.fill"
+                        let title = copiedHeaderPassword ? "Copied" : "Copy Password"
+                        ViewThatFits(in: .horizontal) {
+                            Label(title, systemImage: symbol)
+                            Image(systemName: symbol)
+                        }
+                        .contentTransition(.symbolEffect(.replace))
+                        .foregroundStyle(copiedHeaderPassword ? AnyShapeStyle(.green) : AnyShapeStyle(.primary))
                         .font(.system(size: 12, weight: .medium))
                     }
                     .secondaryGlassButton()
-                    .help("Copy password (⇧⌘C); clears in 30 seconds")
+                    .help("Copy password (⇧⌘C); clears in 15 seconds")
+                }
+
+                if let entryID = entry.id {
+                    let bookmarkColor = model.bookmarkColor(for: entryID)
+                    Button {
+                        model.toggleBookmark(entryID)
+                    } label: {
+                        Image(systemName: bookmarkColor != nil ? "bookmark.fill" : "bookmark")
+                            .foregroundStyle(bookmarkColor?.color ?? .secondary)
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .secondaryGlassButton()
+                    .help(bookmarkColor != nil ? "Remove local bookmark (right-click for color)" : "Bookmark locally")
+                    .contextMenu {
+                        ForEach(BookmarkColor.allCases) { color in
+                            Button {
+                                model.setBookmark(entryID, color: color)
+                            } label: {
+                                Label(color.label, systemImage: bookmarkColor == color ? "checkmark" : "circle.fill")
+                            }
+                        }
+                        if bookmarkColor != nil {
+                            Divider()
+                            Button("Remove Bookmark") {
+                                model.setBookmark(entryID, color: nil)
+                            }
+                        }
+                    }
                 }
 
                 Button {
@@ -245,14 +286,9 @@ struct EntryDetailView: View {
                 HStack(spacing: 8) {
                     Text(value).textSelection(.enabled)
                     if copyable {
-                        Button {
+                        CopyIconButton(help: "Copy \(label.lowercased())") {
                             model.pasteboard.copyPlain(value)
-                        } label: {
-                            Image(systemName: "doc.on.doc")
-                                .foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.borderless)
-                        .help("Copy \(label.lowercased())")
                     }
                 }
             }
@@ -285,14 +321,9 @@ private struct SecretRow: View {
                     }
                     .buttonStyle(.borderless)
                     .font(.system(size: 12, weight: .medium))
-                    Button {
+                    CopyIconButton(help: "Copy \(label.lowercased()); clears in 15 seconds") {
                         model.pasteboard.copySecret(secret)
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.borderless)
-                    .help("Copy \(label.lowercased()); clears in 30 seconds")
                 }
             }
             .padding(.horizontal, 16)
@@ -338,18 +369,77 @@ private struct AttachmentDetailRow: View {
                     .padding(8)
                     .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
                     .accessibilityLabel("Text of \(file.name)")
-                    Button {
+                    CopyIconButton(help: "Copy the text (cleared from the clipboard after 15 seconds)") {
                         if let content = entry.attachmentContent(named: file.name) { model.copyAttachmentText(content) }
-                    } label: {
-                        Image(systemName: "doc.on.doc")
                     }
-                    .buttonStyle(.borderless)
-                    .help("Copy the text (cleared from the clipboard after 30 seconds)")
                     .accessibilityLabel("Copy text of \(file.name)")
                 }
             }
         }
         .onAppear { text = entry.attachmentContent(named: file.name).flatMap(AttachmentFile.inlineText) }
         .onDisappear { text = nil }
+    }
+}
+
+/// Icon-only copy button that flashes a green checkmark for 1.5 seconds after
+/// clicking so the user knows the copy succeeded.
+private struct CopyIconButton: View {
+    let help: String
+    let action: () -> Void
+    @State private var copied = false
+    @State private var resetTask: Task<Void, Never>?
+
+    var body: some View {
+        Button {
+            action()
+            copied = true
+            resetTask?.cancel()
+            resetTask = Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                guard !Task.isCancelled else { return }
+                copied = false
+            }
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(copied ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+        }
+        .buttonStyle(.borderless)
+        .help(copied ? "Copied" : help)
+        .onDisappear { resetTask?.cancel() }
+    }
+}
+
+/// Floating pill showing the live countdown until a copied secret is cleared
+/// from the clipboard, with a one-click Clear button.
+struct ClipboardCountdownPill: View {
+    @Environment(VaultModel.self) private var model
+
+    var body: some View {
+        if let deadline = model.pasteboard.clearDeadline {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let remaining = max(0, Int(ceil(deadline.timeIntervalSince(context.date))))
+                if remaining > 0 {
+                    HStack(spacing: 8) {
+                        Image(systemName: "timer")
+                            .foregroundStyle(.secondary)
+                        Text("Clipboard clears in \(remaining)s")
+                            .monospacedDigit()
+                        Button("Clear") {
+                            model.pasteboard.clearIfOurs()
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption.weight(.medium))
+                    }
+                    .font(.caption)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(.quaternary, lineWidth: 1))
+                    .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                }
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.95)))
+        }
     }
 }

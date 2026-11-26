@@ -22,6 +22,7 @@
 		A57AC682B44ACA2505A82B81 /* ExternalChangeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18A55A437BBADA5ED770057B /* ExternalChangeViews.swift */; };
 		A68169FD258127D5C58553D0 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37539F2CB58C592CC3C910FA /* SettingsView.swift */; };
 		AF27E10E235EBA362FE9CAF2 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDCD33BB86F9C36B3A6C0BF8 /* RootView.swift */; };
+		B2DC19FA8689BC988BB4D44F /* EntryBookmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F53A71B0AEAEC37D8C5CB03 /* EntryBookmarks.swift */; };
 		C1CBB1143C38C16F2EC596D5 /* DatabaseInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92C0C29A82AF9BC2B44A797D /* DatabaseInfo.swift */; };
 		C64682083B87D081EF003279 /* GroupEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 132B871BAA46290C4EE75C73 /* GroupEditorView.swift */; };
 		C78FCF47147775422D49EE2E /* DatabaseTabBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4991552C84AA54021E8F9FC4 /* DatabaseTabBar.swift */; };
@@ -46,6 +47,7 @@
 		6063DCF9F0A07A9BF73FD640 /* LiquidGlassTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlassTheme.swift; sourceTree = "<group>"; };
 		7417CBBE94A18D8ADBEEF3A4 /* UnlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockView.swift; sourceTree = "<group>"; };
 		7FC23BFA98D3B97A106C2C9D /* VaultItemRef.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultItemRef.swift; sourceTree = "<group>"; };
+		8F53A71B0AEAEC37D8C5CB03 /* EntryBookmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryBookmarks.swift; sourceTree = "<group>"; };
 		91C39EB5178BF89EA93F6D70 /* EntryDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryDetailView.swift; sourceTree = "<group>"; };
 		92C0C29A82AF9BC2B44A797D /* DatabaseInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseInfo.swift; sourceTree = "<group>"; };
 		9D54464F6EFA1204624FDFD8 /* LatchkeeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LatchkeeApp.swift; sourceTree = "<group>"; };
@@ -105,6 +107,7 @@
 			isa = PBXGroup;
 			children = (
 				92C0C29A82AF9BC2B44A797D /* DatabaseInfo.swift */,
+				8F53A71B0AEAEC37D8C5CB03 /* EntryBookmarks.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -265,6 +268,7 @@
 				C1CBB1143C38C16F2EC596D5 /* DatabaseInfo.swift in Sources */,
 				4B1D53D84476EF5678F98BD0 /* DatabaseSwitcherView.swift in Sources */,
 				C78FCF47147775422D49EE2E /* DatabaseTabBar.swift in Sources */,
+				B2DC19FA8689BC988BB4D44F /* EntryBookmarks.swift in Sources */,
 				E157E18D91A296DD45A8CE7E /* EntryDetailView.swift in Sources */,
 				542FD599B260F814A5E8231F /* EntryEditorView.swift in Sources */,
 				A57AC682B44ACA2505A82B81 /* ExternalChangeViews.swift in Sources */,
@@ -359,7 +363,6 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 93;
 				DEVELOPMENT_TEAM = B5RL9P8VDP;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -368,7 +371,6 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.ram-govi.latchkee";
 				PRODUCT_NAME = Latchkee;
 				SDKROOT = macosx;
@@ -385,7 +387,6 @@
 				CODE_SIGN_IDENTITY = "Developer ID Application";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 93;
 				DEVELOPMENT_TEAM = B5RL9P8VDP;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -394,7 +395,6 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.ram-govi.latchkee";
 				PRODUCT_NAME = Latchkee;
 				PROVISIONING_PROFILE_SPECIFIER = "Latchkee Developer ID";

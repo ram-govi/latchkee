@@ -147,7 +147,7 @@ struct CommandBarView: View {
             hint("⌘↩", "Copy username")
             hint("esc", "Close")
             Spacer()
-            Text("Clipboard clears in 30 s")
+            Text("Clipboard clears in 15 s")
         }
         .font(.caption)
         .foregroundStyle(.secondary)

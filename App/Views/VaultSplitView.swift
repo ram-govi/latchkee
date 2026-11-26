@@ -43,6 +43,10 @@ struct VaultSplitView: View {
                 VStack(spacing: 12) {
                     topBar
                     mainCanvas
+                        .overlay(alignment: .bottomTrailing) {
+                            ClipboardCountdownPill()
+                                .padding(16)
+                        }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -134,12 +138,38 @@ struct VaultSplitView: View {
                             title: "All Entries",
                             systemImage: "tray.full",
                             count: model.totalEntryCount,
-                            isSelected: model.selectedGroupID == nil
+                            isSelected: !model.showsBookmarksOnly && model.selectedGroupID == nil
                         ) {
-                            model.selectedGroupID = nil
+                            model.selectAllEntries()
                         }
                         .modifier(GroupDropTarget(groupID: nil, dropTarget: $dropTarget))
                         .contextMenu { groupMenu(for: nil) }
+
+                        SidebarItemRow(
+                            title: "Bookmarks",
+                            systemImage: "bookmark.fill",
+                            count: model.bookmarkedEntryCount,
+                            isSelected: model.showsBookmarksOnly,
+                            iconTint: .orange
+                        ) {
+                            model.selectBookmarks()
+                        }
+
+                        ForEach(model.bookmarkedGroupItems) { group in
+                            SidebarItemRow(
+                                title: group.name,
+                                systemImage: group.isRecycleBin ? "trash" : KeePassIcon.symbol(for: group.iconID, default: KeePassIcon.groupDefault),
+                                count: model.entryCount(for: group.id),
+                                isSelected: !model.showsBookmarksOnly && model.selectedGroupID == group.id,
+                                isRecycleBin: group.isRecycleBin,
+                                iconTint: KeePassIcon.color(for: group.iconID, default: .cyan),
+                                bookmarkColor: model.groupBookmarkColor(for: group.id),
+                                depth: 1
+                            ) {
+                                model.selectGroup(group.id)
+                            }
+                            .contextMenu { groupMenu(for: group) }
+                        }
                     }
 
                     // MARK: Groups section
@@ -434,7 +464,7 @@ struct VaultSplitView: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Image(systemName: model.selectedGroupID == nil ? "tray.full" : "folder.fill")
+                        Image(systemName: model.showsBookmarksOnly ? "bookmark.fill" : (model.selectedGroupID == nil ? "tray.full" : "folder.fill"))
                             .font(.system(size: 11))
                         Text(model.hasUnsavedChanges ? "Unsaved edits" : "Encrypted KDBX 4")
                             .font(.system(size: 11, weight: .medium))
@@ -444,7 +474,7 @@ struct VaultSplitView: View {
                     .padding(.vertical, 4)
                     .background(Color.primary.opacity(0.06), in: Capsule())
 
-                    Text(model.selectedGroupName ?? "All Entries")
+                    Text(model.showsBookmarksOnly ? "Bookmarks" : (model.selectedGroupName ?? "All Entries"))
                         .font(.system(size: 24, weight: .bold, design: .rounded))
                         .lineLimit(1)
 
@@ -513,7 +543,8 @@ struct VaultSplitView: View {
                     EntryListRow(
                         entry: entry,
                         isSelected: model.selectedEntryID == entry.id,
-                        showsGroupPath: model.isSearchingAllEntries
+                        showsGroupPath: model.isSearchingAllEntries || model.showsBookmarksOnly,
+                        bookmarkColor: model.bookmarkColor(for: entry.id)
                     )
                     .onTapGesture {
                         model.selectedEntryID = entry.id
@@ -528,6 +559,25 @@ struct VaultSplitView: View {
                         Button("Copy Password") {
                             model.selectedEntryID = entry.id
                             model.copyPassword()
+                        }
+                        Divider()
+                        Button(model.isBookmarked(entry.id) ? "Remove Bookmark" : "Bookmark") {
+                            model.toggleBookmark(entry.id)
+                        }
+                        Menu("Highlight Color") {
+                            ForEach(BookmarkColor.allCases) { color in
+                                Button {
+                                    model.setBookmark(entry.id, color: color)
+                                } label: {
+                                    Label(color.label, systemImage: model.bookmarkColor(for: entry.id) == color ? "checkmark" : "circle.fill")
+                                }
+                            }
+                            if model.isBookmarked(entry.id) {
+                                Divider()
+                                Button("Clear Highlight") {
+                                    model.setBookmark(entry.id, color: nil)
+                                }
+                            }
                         }
                         Divider()
                         Button("Edit…") {
@@ -546,8 +596,13 @@ struct VaultSplitView: View {
         .overlay {
             if model.results.isEmpty {
                 if model.searchText.isEmpty {
-                    ContentUnavailableView("No Entries", systemImage: "tray",
-                                           description: Text("This group has no entries."))
+                    ContentUnavailableView(
+                        model.showsBookmarksOnly ? "No Bookmarks" : "No Entries",
+                        systemImage: model.showsBookmarksOnly ? "bookmark" : "tray",
+                        description: Text(model.showsBookmarksOnly
+                            ? "Bookmark entries to keep your frequently used items here."
+                            : "This group has no entries.")
+                    )
                 } else {
                     ContentUnavailableView.search(text: model.searchText)
                 }
@@ -628,6 +683,7 @@ private struct SidebarItemRow: View {
     /// When true (Recycle Bin), the row uses a muted, distinct style.
     var isRecycleBin: Bool = false
     var iconTint: Color = .accentColor
+    var bookmarkColor: BookmarkColor? = nil
     var depth: Int = 0
     let action: () -> Void
 
@@ -637,6 +693,12 @@ private struct SidebarItemRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
+                if let bookmarkColor {
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(bookmarkColor.color)
+                        .frame(width: 3, height: 14)
+                }
+
                 Image(systemName: systemImage)
                     .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(iconColor)
@@ -648,6 +710,12 @@ private struct SidebarItemRow: View {
                     .lineLimit(1)
 
                 Spacer(minLength: 4)
+
+                if let bookmarkColor {
+                    Image(systemName: "bookmark.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(bookmarkColor.color)
+                }
 
                 if count > 0 {
                     Text("\(count)")
@@ -670,6 +738,9 @@ private struct SidebarItemRow: View {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .strokeBorder(Color.accentColor.opacity(0.40), lineWidth: 1)
                         )
+                } else if let bookmarkColor {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(bookmarkColor.color.opacity(isHovered ? (colorScheme == .dark ? 0.16 : 0.12) : (colorScheme == .dark ? 0.09 : 0.06)))
                 } else if isHovered {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Color.primary.opacity(colorScheme == .dark ? 0.07 : 0.04))
@@ -748,12 +819,13 @@ private struct SidebarGroupBranch<MenuContent: View>: View {
                     title: group.name,
                     systemImage: group.isRecycleBin ? "trash" : KeePassIcon.symbol(for: group.iconID, default: KeePassIcon.groupDefault),
                     count: model.entryCount(for: group.id),
-                    isSelected: model.selectedGroupID == group.id,
+                    isSelected: !model.showsBookmarksOnly && model.selectedGroupID == group.id,
                     isRecycleBin: group.isRecycleBin,
                     iconTint: KeePassIcon.color(for: group.iconID, default: .cyan),
+                    bookmarkColor: model.groupBookmarkColor(for: group.id),
                     depth: depth
                 ) {
-                    model.selectedGroupID = group.id
+                    model.selectGroup(group.id)
                 }
                 .draggable(model.beginDrag(.group(group.id)))
                 .modifier(GroupDropTarget(groupID: group.id, dropTarget: $dropTarget))
@@ -781,6 +853,7 @@ private struct EntryListRow: View {
     let entry: EntryReference
     let isSelected: Bool
     let showsGroupPath: Bool
+    let bookmarkColor: BookmarkColor?
 
     @State private var isHovered = false
     @Environment(\.colorScheme) private var colorScheme
@@ -788,6 +861,13 @@ private struct EntryListRow: View {
     var body: some View {
         let badgeColor = KeePassIcon.color(for: entry.iconID)
         HStack(spacing: 11) {
+            if let bookmarkColor {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(bookmarkColor.color)
+                    .frame(width: 3.5)
+                    .padding(.vertical, 2)
+            }
+
             Image(systemName: KeePassIcon.symbol(for: entry.iconID, default: KeePassIcon.entryDefault))
                 .symbolRenderingMode(.hierarchical)
                 .font(.system(size: 14, weight: .medium))
@@ -825,6 +905,12 @@ private struct EntryListRow: View {
                 }
             }
             Spacer(minLength: 0)
+
+            if let bookmarkColor {
+                Image(systemName: "bookmark.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(bookmarkColor.color)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -836,6 +922,9 @@ private struct EntryListRow: View {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .strokeBorder(Color.accentColor.opacity(0.42), lineWidth: 1)
                     )
+            } else if let bookmarkColor {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(bookmarkColor.color.opacity(isHovered ? (colorScheme == .dark ? 0.18 : 0.13) : (colorScheme == .dark ? 0.11 : 0.08)))
             } else if isHovered {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.04))
@@ -864,6 +953,26 @@ extension VaultSplitView {
         }
         .disabled(!canAddGroup(in: group))
         if let group {
+            Divider()
+            Button(model.isGroupBookmarked(group.id) ? "Remove Bookmark" : "Bookmark Folder") {
+                model.toggleGroupBookmark(group.id)
+            }
+            Menu("Highlight Color") {
+                ForEach(BookmarkColor.allCases) { color in
+                    Button {
+                        model.setGroupBookmark(group.id, color: color)
+                    } label: {
+                        Label(color.label, systemImage: model.groupBookmarkColor(for: group.id) == color ? "checkmark" : "circle.fill")
+                    }
+                }
+                if model.isGroupBookmarked(group.id) {
+                    Divider()
+                    Button("Clear Highlight") {
+                        model.setGroupBookmark(group.id, color: nil)
+                    }
+                }
+            }
+            Divider()
             Button("Edit Group…") {
                 model.selectedGroupID = group.id
                 model.beginEditingSelectedGroup()
