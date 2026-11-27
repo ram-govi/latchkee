@@ -13,8 +13,6 @@ on:
     paths-ignore:
       - "docs/**"
       - "**/*.md"
-      - "design_*.md"
-      - "concepts_brief.md"
   workflow_dispatch:
 
 concurrency:
