@@ -80,7 +80,8 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_STYLE: Automatic
         # Team signing is needed for the keychain entitlement. CI builds unsigned.
-        DEVELOPMENT_TEAM: B5RL9P8VDP
+        # DEVELOPMENT_TEAM comes from scripts/Signing.local.xcconfig (gitignored),
+        # included by scripts/Version.xcconfig. See README.
         CODE_SIGN_IDENTITY: "Apple Development"
         COMBINE_HIDPI_IMAGES: YES
         GENERATE_INFOPLIST_FILE: NO

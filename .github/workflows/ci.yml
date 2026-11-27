@@ -1,7 +1,7 @@
 name: CI
 
-# Billed macOS minutes count 10x on a private repository, so CI runs only
-# where it adds something:
+# CI runs only where it adds something (macOS minutes are billed 10x while
+# the repository is private):
 # - Pull requests that are ready for review. Drafts don't run; marking one
 #   ready runs it. Pushes to main don't run: the pull request already tested
 #   the change (run it by hand with "Run workflow" when needed).
@@ -29,8 +29,11 @@ jobs:
     name: Build and test (macOS)
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     # The repository variable CI_RUNNER=self-hosted sends the job to the
-    # owner's Mac (no billed minutes); unset, it uses GitHub's macOS runner.
-    runs-on: ${{ vars.CI_RUNNER == 'self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-latest' }}
+    # owner's Mac; unset, it uses GitHub's macOS runner. Pull requests from
+    # forks always use GitHub's runner: on a public repository, a fork's code
+    # must never run on the owner's Mac, which holds signing and notary
+    # credentials.
+    runs-on: ${{ vars.CI_RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-latest' }}
     timeout-minutes: 20
     defaults:
       run:
@@ -40,12 +43,12 @@ jobs:
     steps:
       # Checkout cleans ignored files too (git clean -ffdx), so a self-hosted
       # runner builds from scratch and the warning check sees every file.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # Tests use Swift Testing APIs that need Swift 6.1 or newer. A
       # self-hosted runner uses the Mac's selected Xcode.
       - if: runner.environment == 'github-hosted'
-        uses: maxim-lobanov/setup-xcode@v1
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: latest-stable
 

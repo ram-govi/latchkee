@@ -1,0 +1,4 @@
+// Copy to scripts/Signing.local.xcconfig (gitignored) and set your Apple team ID.
+// Needed for the keychain-access-groups entitlement that Touch ID uses.
+// Find it with: security find-identity -v -p codesigning
+DEVELOPMENT_TEAM = YOURTEAMID

@@ -38,6 +38,8 @@ The app project is generated from `project.yml`. After changing it, regenerate a
 xcodegen generate
 ```
 
+To build the signed app in Xcode (Touch ID needs the `keychain-access-groups` entitlement, so it needs a team), copy `scripts/Signing.local.xcconfig.example` to `scripts/Signing.local.xcconfig` and set `DEVELOPMENT_TEAM` to your Apple team ID. That file is gitignored. Without it, Xcode has no team to sign with; CI builds with signing turned off.
+
 Test databases in `Tests/LatchkeeCoreTests/Fixtures/` use the master password `test` unless their README row says otherwise. They hold test data only; never put real secrets there.
 
 ## Making a release
@@ -61,9 +63,14 @@ It stops unless the working tree is clean and `HEAD` has a `vX.Y.Z` tag. The ver
    - Make sure the App ID `io.github.ram-govi.latchkee` exists.
    - Create a profile of type **Developer ID** (macOS) for that App ID and the Developer ID certificate, and name it exactly `Latchkee Developer ID`. It carries `keychain-access-groups`, which Touch ID needs.
    - Download it and double-click it to install.
-3. **Notary credentials.** Create an app-specific password at account.apple.com, then store it in the keychain under the profile name the script uses:
+3. **Team ID.** Create `scripts/Signing.local.xcconfig` from the `.example` file next to it, with your `DEVELOPMENT_TEAM`.
+4. **Notary credentials.** Create an app-specific password at account.apple.com, then store it in the keychain under the profile name the script uses:
    ```bash
    xcrun notarytool store-credentials latchkee-notary
    ```
 
 The app inside the disk image isn't stapled on its own, so an app copied out of it needs a network connection the first time it opens, for Gatekeeper's online check.
+
+## License
+
+Latchkee is free software under the [GNU General Public License v3.0](LICENSE). The vendored Argon2 reference code in `Sources/CArgon2/` keeps its own license (CC0 1.0 / Apache 2.0); see `Sources/CArgon2/LICENSE`.

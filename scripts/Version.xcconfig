@@ -1,2 +1,6 @@
 CURRENT_PROJECT_VERSION = 112
 MARKETING_VERSION = 0.3.0
+
+// Local signing settings (DEVELOPMENT_TEAM); gitignored. Copy
+// scripts/Signing.local.xcconfig.example to create it.
+#include? "Signing.local.xcconfig"

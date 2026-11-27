@@ -1,6 +1,6 @@
 import AppKit
 
-let dir = "/Users/rams/App/Latchkee/concepts/logo"
+let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let names = ["l-keeper-dark", "l-keeper-light", "latch-plate-dark", "latch-plate-light"]
 let sizes: [CGFloat] = [256, 128, 64, 32, 16]
 let cell: CGFloat = 300

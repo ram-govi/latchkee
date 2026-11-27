@@ -38,6 +38,8 @@ for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME
   done
 done
 $profile_found || fail "provisioning profile \"$PROFILE_NAME\" is not installed (see README.md)."
+[[ -f scripts/Signing.local.xcconfig ]] ||
+  fail "scripts/Signing.local.xcconfig is missing; copy the .example and set DEVELOPMENT_TEAM (see README.md)."
 command -v xcodegen >/dev/null || fail "xcodegen is not installed (brew install xcodegen)."
 
 # The committed project must match project.yml: CI builds the committed one.
