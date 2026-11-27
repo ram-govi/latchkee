@@ -9,6 +9,9 @@ public enum UnlockFallback: Equatable, Sendable {
     /// Too many failed attempts; macOS needs the login password before Touch ID works again.
     case lockedOut
     case notAvailable
+    /// This build isn't signed for the data protection keychain, so Touch ID
+    /// can't protect a saved key (e.g. an unsigned or ad-hoc build).
+    case unsupportedBuild
     case failed(String)
 
     public var message: String? {
@@ -20,13 +23,15 @@ public enum UnlockFallback: Equatable, Sendable {
             "Touch ID is locked after too many attempts. Enter the master password."
         case .notAvailable:
             "Touch ID isn't available. Enter the master password."
+        case .unsupportedBuild:
+            "Touch ID needs a build signed with Latchkee's keychain entitlement, so it was turned off for this database. Enter the master password."
         case .failed(let detail):
             "Touch ID didn't unlock the database (\(detail)). Enter the master password."
         }
     }
 
     /// Whether the saved key should be forgotten.
-    public var forgetsKey: Bool { self == .keyInvalidated }
+    public var forgetsKey: Bool { self == .keyInvalidated || self == .unsupportedBuild }
 }
 
 /// Touch ID availability and error mapping (design item 32). Shows no prompts.
@@ -48,7 +53,7 @@ public enum BiometricService {
         case .cancelled: .cancelled
         case .notFound: .keyInvalidated
         case .authenticationFailed: lockedOut ? .lockedOut : .failed("not recognised")
-        case .missingEntitlement: .failed("the app isn't signed for the keychain")
+        case .missingEntitlement: .unsupportedBuild
         case .unexpected(let status): .failed("error \(status)")
         }
     }

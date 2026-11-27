@@ -22,6 +22,29 @@ struct TouchIDTests {
         #expect(BiometricService.fallback(for: .authenticationFailed, lockedOut: true) == .lockedOut)
         #expect(BiometricService.fallback(for: .authenticationFailed, lockedOut: false) != .lockedOut)
         #expect(!BiometricService.fallback(for: .authenticationFailed, lockedOut: false).forgetsKey)
+        #expect(BiometricService.fallback(for: .missingEntitlement) == .unsupportedBuild)
+        #expect(BiometricService.fallback(for: .missingEntitlement).forgetsKey)
+    }
+
+    /// Without the entitlement the key must not be saved anywhere: no fallback
+    /// to the file-based login keychain, where Touch ID can't protect it.
+    @Test func unsignedBuildSavesNoKey() throws {
+        guard !KeychainManager.isSupported else { return }  // only meaningful unsigned
+        let manager = KeychainManager(service: "io.github.ram-govi.latchkee.tests.\(UUID().uuidString)")
+        let id = UUID()
+        defer { manager.removeAll() }
+        let key = try CompositeKey(password: "test")
+        #expect(throws: KeychainError.missingEntitlement) {
+            try manager.store(key.compositeHash(), for: id)
+        }
+        var query = manager.legacyQuery(for: id)
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        #expect(SecItemCopyMatching(query as CFDictionary, nil) == errSecItemNotFound)
+    }
+
+    @Test func legacyQueryTargetsFileKeychainOnly() {
+        let query = KeychainManager(service: "test").legacyQuery(for: UUID())
+        #expect(query[kSecUseDataProtectionKeychain as String] as? Bool == false)
     }
 
     @Test func queryUsesDataProtectionKeychainKeyedByDatabase() {

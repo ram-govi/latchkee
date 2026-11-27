@@ -39,11 +39,24 @@ public struct KeychainManager: Sendable {
         self.service = service
     }
 
+    /// True when this process is signed with the `keychain-access-groups`
+    /// entitlement that the data protection keychain needs.
+    ///
+    /// Without it there is no way to bind the saved key to Touch ID, so Touch ID
+    /// unlock is not offered. There is deliberately no fallback to the file-based
+    /// login keychain: its items can't carry `.biometryCurrentSet`, so a Touch ID
+    /// check there would only be an in-app gate in front of a readable secret.
+    public static var isSupported: Bool {
+        guard let task = SecTaskCreateFromSelf(kCFAllocatorDefault),
+              let value = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil)
+        else { return false }
+        return ((value as? [String])?.isEmpty == false)
+    }
+
     /// Saves (or replaces) the key for a database. Doesn't prompt.
     ///
-    /// Uses the Data Protection Keychain (`.biometryCurrentSet`) when the app
-    /// has the `keychain-access-groups` entitlement, and falls back to the
-    /// standard macOS Keychain for ad-hoc / unsigned builds.
+    /// Throws `.missingEntitlement` when the app isn't signed for the data
+    /// protection keychain; the key is then not saved anywhere.
     public func store(_ compositeHash: SecureBytes, for databaseID: UUID) throws(KeychainError) {
         var error: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(
@@ -52,27 +65,18 @@ public struct KeychainManager: Sendable {
             throw .unexpected(errSecParam)
         }
         remove(for: databaseID)
-        let data = compositeHash.withUnsafeBytes { Data($0) }
         var query = baseQuery(for: databaseID)
         query[kSecAttrAccessControl as String] = access
         // The CFData copy is released by the keychain call; it can't be wiped from here.
-        query[kSecValueData as String] = data
+        query[kSecValueData as String] = compositeHash.withUnsafeBytes { Data($0) }
         let status = SecItemAdd(query as CFDictionary, nil)
-        if status == errSecMissingEntitlement {
-            var legacy = legacyQuery(for: databaseID)
-            legacy[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            legacy[kSecValueData as String] = data
-            let legacyStatus = SecItemAdd(legacy as CFDictionary, nil)
-            guard legacyStatus == errSecSuccess else { throw KeychainError(status: legacyStatus) }
-            return
-        }
         guard status == errSecSuccess else { throw KeychainError(status: status) }
     }
 
     /// Reads the key, showing one Touch ID prompt with `reason`.
     public func load(for databaseID: UUID, reason: String) async throws(KeychainError) -> SecureBytes {
         let query = baseQuery(for: databaseID)
-        let dpResult: Result<SecureBytes, KeychainError> = await Task.detached {
+        let result: Result<SecureBytes, KeychainError> = await Task.detached {
             let context = LAContext()
             context.localizedReason = reason
             context.localizedFallbackTitle = ""  // no "Use Password…": the app has its own field
@@ -88,49 +92,7 @@ public struct KeychainManager: Sendable {
             var bytes = [UInt8](data)
             return .success(SecureBytes(consuming: &bytes))
         }.value
-
-        if case .failure(.missingEntitlement) = dpResult {
-            return try await loadLegacyWithBiometrics(for: databaseID, reason: reason)
-        }
-        return try dpResult.get()
-    }
-
-    private func loadLegacyWithBiometrics(for databaseID: UUID, reason: String) async throws(KeychainError) -> SecureBytes {
-        var checkQuery = legacyQuery(for: databaseID)
-        checkQuery[kSecMatchLimit as String] = kSecMatchLimitOne
-        let existsStatus = SecItemCopyMatching(checkQuery as CFDictionary, nil)
-        if existsStatus != errSecSuccess {
-            throw KeychainError(status: existsStatus)
-        }
-
-        let context = LAContext()
-        context.localizedFallbackTitle = ""
-        do {
-            let ok = try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
-            if !ok { throw KeychainError.authenticationFailed }
-        } catch let error as KeychainError {
-            throw error
-        } catch let error as LAError {
-            switch error.code {
-            case .userCancel, .appCancel, .systemCancel:
-                throw KeychainError.cancelled
-            default:
-                throw KeychainError.authenticationFailed
-            }
-        } catch {
-            throw KeychainError.authenticationFailed
-        }
-
-        var readQuery = legacyQuery(for: databaseID)
-        readQuery[kSecReturnData as String] = true
-        readQuery[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(readQuery as CFDictionary, &item)
-        guard status == errSecSuccess, let data = item as? Data else {
-            throw status == errSecSuccess ? KeychainError.unexpected(errSecDecode) : KeychainError(status: status)
-        }
-        var bytes = [UInt8](data)
-        return SecureBytes(consuming: &bytes)
+        return try result.get()
     }
 
     /// Removes the key for a database, if there is one.
@@ -147,9 +109,17 @@ public struct KeychainManager: Sendable {
             kSecUseDataProtectionKeychain as String: true,
         ]
         SecItemDelete(dpQuery as CFDictionary)
+        purgeLegacyItems()
+    }
+
+    /// Deletes keys that an earlier build saved in the file-based login keychain when
+    /// it ran without the entitlement. Those items weren't bound to Touch ID, so
+    /// they are removed on launch rather than read.
+    public func purgeLegacyItems() {
         let legacyAllQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
+            kSecUseDataProtectionKeychain as String: false,
         ]
         SecItemDelete(legacyAllQuery as CFDictionary)
     }
@@ -163,11 +133,13 @@ public struct KeychainManager: Sendable {
         ]
     }
 
+    /// Query for an item in the file-based login keychain. Used only to delete.
     func legacyQuery(for databaseID: UUID) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: databaseID.uuidString,
+            kSecUseDataProtectionKeychain as String: false,
         ]
     }
 }

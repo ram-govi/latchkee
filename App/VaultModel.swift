@@ -222,6 +222,11 @@ final class VaultModel {
 
     init(databaseManager: DatabaseManager = DatabaseManager()) {
         self.databaseManager = databaseManager
+        // Keys an earlier build may have left in the login keychain weren't
+        // bound to Touch ID; delete them. Without the entitlement, no Touch ID
+        // key can exist, so forget any enrollments too.
+        keychain.purgeLegacyItems()
+        if !KeychainManager.isSupported { TouchIDEnrollment.removeAll() }
         reopenLastDatabase()
     }
 
@@ -504,7 +509,7 @@ final class VaultModel {
 
     /// Touch ID can be turned on for this database (shown as a toggle when unlocking).
     var canEnrollTouchID: Bool {
-        databaseID != nil && BiometricService.isAvailable
+        databaseID != nil && BiometricService.isAvailable && KeychainManager.isSupported
     }
 
     /// A Touch ID key is saved for this database.
