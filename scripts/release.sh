@@ -23,7 +23,13 @@ step() { echo; echo "== $*"; }
 tag=$(git describe --exact-match --tags HEAD 2>/dev/null) || fail "HEAD has no tag; tag it first, for example: git tag v0.1.0"
 [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || fail "tag $tag is not vX.Y.Z."
 version=${BASH_REMATCH[1]}
-build_number=$(git rev-list --count HEAD)
+# Build number: the larger of the commit count and the committed
+# CURRENT_PROJECT_VERSION, so a release never numbers below the Xcode builds
+# that scripts/increment_build_number.sh has already counted up to.
+commit_count=$(git rev-list --count HEAD)
+xcconfig_build=$(sed -nE 's/^CURRENT_PROJECT_VERSION *= *([0-9]+).*/\1/p' scripts/Version.xcconfig)
+[[ "$xcconfig_build" =~ ^[0-9]+$ ]] || fail "no CURRENT_PROJECT_VERSION in scripts/Version.xcconfig."
+build_number=$(( commit_count > xcconfig_build ? commit_count : xcconfig_build ))
 
 identities=$(security find-identity -v -p codesigning)
 grep -q '"Developer ID Application:' <<<"$identities" ||

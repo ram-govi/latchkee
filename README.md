@@ -51,7 +51,7 @@ git tag v0.1.0
 scripts/release.sh
 ```
 
-It stops unless the working tree is clean and `HEAD` has a `vX.Y.Z` tag. The version comes from the tag and the build number from `git rev-list --count HEAD`. The output is `build/Latchkee-X.Y.Z.dmg`, and the script fails unless `spctl` reports it as accepted and notarized.
+It stops unless the working tree is clean and `HEAD` has a `vX.Y.Z` tag. The version comes from the tag and the build number is the larger of `git rev-list --count HEAD` and the committed `CURRENT_PROJECT_VERSION` in `scripts/Version.xcconfig`. The output is `build/Latchkee-X.Y.Z.dmg`, and the script fails unless `spctl` reports it as accepted and notarized.
 
 ### One-time setup
 
