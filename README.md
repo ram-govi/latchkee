@@ -9,6 +9,10 @@ Latchkee opens local KDBX 4.0 and 4.1 databases, unlocks them with Touch ID, sea
 - macOS 14 Sonoma or later.
 - To build: Xcode with Swift 6.1 or later, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) if you change `project.yml`.
 
+## Install
+
+Download `Latchkee-X.Y.Z.dmg` from the [latest release](https://github.com/ram-govi/latchkee/releases/latest), open it, and drag Latchkee to Applications. The disk image is signed with Developer ID and notarized by Apple, and the release notes list its SHA-256.
+
 ## What it doesn't do
 
 - No browser extension or local server (KeePassXC-browser, KeePassHTTP).
